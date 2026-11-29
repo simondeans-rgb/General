@@ -153,7 +153,7 @@ select c.id, c.subject, c.body, c.sent_at,
 export type Pref = { category: string; in_app: boolean; email: boolean };
 export const MY_PREFS = `select category, in_app, email from notification_preference where user_id = auth.uid()`;
 export const SET_PREF = `select app.set_notification_preference($1, $2, $3)`;
-export const MY_QUIET = `select to_char(quiet_from, 'HH24:MI') as quiet_from, to_char(quiet_to, 'HH24:MI') as quiet_to, email_digest from user_account where id = auth.uid()`;
+export const MY_QUIET = `select to_char(quiet_from, 'HH24:MI') as quiet_from, to_char(quiet_to, 'HH24:MI') as quiet_to, email_digest, sms_urgent from user_account where id = auth.uid()`;
 export const SET_DIGEST = `select app.set_email_digest($1)`;
 export const SET_QUIET = `select app.set_quiet_hours($1::time, $2::time)`;
 /** A guardian writing to the studio. Their family is the only one they can name. */
@@ -182,9 +182,9 @@ select count(*)::int as n from communication c
 
 // ── Notifications ───────────────────────────────────────────────────────
 export type Note = { id: string; kind: string; title: string; body: string | null;
-  href: string | null; read_at: string | null; created_at: string };
+  href: string | null; read_at: string | null; created_at: string; priority?: 'urgent' | 'normal' | 'low' };
 export const NOTIFICATIONS = `
-select id, kind, title, body, href, read_at, created_at from notification
+select id, kind, title, body, href, read_at, created_at, priority from notification
  where deleted_at is null order by created_at desc limit 40`;
 export const UNREAD_NOTIFICATIONS = `
 select count(*)::int as n from notification where deleted_at is null and read_at is null`;
@@ -212,3 +212,41 @@ export type Outbound = { id: string; to_name: string | null; to_address: string;
 export const OUTBOX = `
 select id, to_name, to_address, subject, status, created_at from outbound_message
  order by created_at desc limit 20`;
+
+/* ── Priority and delivery (SW-004, SW-017) ─────────────────────────────────
+   The composer sends now ($4 null) or later, with the office's priority
+   ($5: urgent | normal | low) and whether the detail stays in the app ($6). */
+export type Priority = 'urgent' | 'normal' | 'low';
+export const COMPOSE_DIRECT = `
+insert into communication (studio_id, kind, channel, family_id, subject, body, sent_at, priority, sensitive)
+select studio_id, 'direct', 'in_app', id, nullif(btrim($2), ''), btrim($3), coalesce($4::timestamptz, now()), $5, $6 from family where id = $1
+returning id`;
+export const COMPOSE_CLASS = `
+insert into communication (studio_id, kind, channel, class_id, subject, body, sent_at, priority, sensitive)
+select studio_id, 'class_broadcast', 'in_app', id, nullif(btrim($2), ''), btrim($3), coalesce($4::timestamptz, now()), $5, $6 from class where id = $1
+returning id`;
+export const COMPOSE_STUDIO = `
+insert into communication (studio_id, kind, channel, subject, body, sent_at, priority, sensitive)
+select studio_id, 'studio_announcement', 'in_app', nullif(btrim($1), ''), btrim($2), coalesce($3::timestamptz, now()), $4, $5 from membership
+ where user_id = auth.uid() and role in ('owner','admin') and deleted_at is null
+ limit 1 returning id`;
+
+/** Each copy of one message: in the app, email, text, phone alert. */
+export type Delivery = { id: string; recipient: string | null; family_name: string | null; channel: 'in_app' | 'email' | 'sms' | 'push';
+  address: string | null; status: string; reason: string | null; at: string; resolved: boolean };
+export const MESSAGE_DELIVERY = `select * from app.message_delivery($1)`;
+export type DeliverySummary = { communication_id: string; sent: number; delivered: number; problems: number; waiting: number };
+export const DELIVERY_SUMMARY = `select * from app.message_delivery_summary($1::uuid[])`;
+
+/** Emails and texts that did not arrive in the last week, to deal with. */
+export type DeliveryProblem = { id: string; channel: 'email' | 'sms'; status: 'failed' | 'bounced'; to_name: string | null;
+  to_address: string; subject: string | null; reason: string; failed_at: string; communication_id: string | null;
+  family_id: string | null; family_name: string | null; phone: string | null; enquiry_id: string | null; user_id: string | null };
+export const DELIVERY_PROBLEMS = `select * from app.delivery_problems(7)`;
+export const ATTENTION_DELIVERY = `
+select count(*)::int as n,
+       string_agg(distinct coalesce(family_name, to_name, to_address), ', ') as names
+  from app.delivery_problems(7)`;
+export const RESEND_DELIVERY = `select app.resend_delivery($1, $2) as id`;
+export const RESOLVE_DELIVERY = `select app.resolve_delivery($1, $2, $3)`;
+export const SET_SMS_URGENT = `select app.set_sms_urgent($1)`;
