@@ -10,6 +10,7 @@ import { FrameworkSettings, ChipSettings } from '@/components/app/progress-setti
 import { PackSettings } from '@/components/app/pack-settings';
 import { AbsenceCreditSettings } from '@/components/app/absence-credit';
 import { BankDetailsSettings } from '@/components/app/bank-details';
+import { TrialFollowUpSettings } from '@/components/app/trial-feedback';
 import { RegisterSettings } from '@/components/app/register-settings';
 import { TimetableSharing } from '@/components/app/timetable-sharing';
 import { RecordSheet } from '@/components/app/record-sheet';
@@ -55,7 +56,7 @@ export default function StudioSettings() {
            allow={['owner', 'admin']}>
       <div className="mx-auto max-w-[1240px]"><div className="max-w-3xl space-y-8">
         <div id={`st-panel-${tab}`} aria-label={TITLES[tab]} className="space-y-10">
-          {tab === 'school' && <><StudioDetails /><WaitlistSettings /><StudentLoginAge /><ConsentWording /><AboutDemo /></>}
+          {tab === 'school' && <><StudioDetails /><WaitlistSettings /><TrialFollowUpSettings /><StudentLoginAge /><ConsentWording /><AboutDemo /></>}
           {tab === 'places' && <><Locations /><Rooms /></>}
           {tab === 'terms' && <Terms />}
           {tab === 'teaching' && <>

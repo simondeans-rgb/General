@@ -177,3 +177,15 @@ describe('exam fees (0072)', () => {
     });
   });
 });
+
+describe('the scheduled tick runs round 6’s jobs (0085)', () => {
+  it('reports feedback reminders and the action-list jobs', async () => {
+    const { asUser: a2 } = await import('./helpers');
+    await a2(null, async (_q, svc) => {
+      const r = (await svc(`select app.tick() r`))[0].r;
+      expect(r).toHaveProperty('feedback_reminders');
+      expect(r).toHaveProperty('actions');
+      expect(r).toHaveProperty('exam_fee_reminders');
+    });
+  });
+});

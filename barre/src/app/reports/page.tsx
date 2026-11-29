@@ -16,6 +16,7 @@ import { readAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
 import { downloadCsv } from '@/lib/csv';
 import { isoDate } from '@/lib/format';
+import { RetentionSignals } from '@/components/app/retention-signals';
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : null);
 
@@ -166,6 +167,8 @@ function Reports() {
             })}
           </ul>
         </section>
+
+        <RetentionSignals />
 
         <Retention loc={loc} locName={locName} />
 

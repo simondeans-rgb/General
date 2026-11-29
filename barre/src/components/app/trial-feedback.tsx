@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button, Choice, ErrorState } from '@/components/ui';
+import { Button, Choice, ErrorState, Input } from '@/components/ui';
 import { Word } from '@/components/app/session-row';
 import { useRow } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
@@ -74,5 +74,38 @@ export function TrialFeedbackView({ trialId }: { trialId: string }) {
       </p>
       {f.data.comments && <p className="mt-0.5 text-ink-2">“{f.data.comments}”</p>}
     </div>
+  );
+}
+
+/**
+ * How long after a trial the office is reminded to follow up (SW-025, 0080):
+ * a trial attended and not joined appears on Today, and the office is told
+ * once, after this many days.
+ */
+export function TrialFollowUpSettings() {
+  const { session } = useSession();
+  const qc = useQueryClient();
+  const row = useRow<{ id: string; trial_follow_up_days: number }>(['trial-follow-up-days'],
+    `select id, trial_follow_up_days from studio where id in (select app.studio_ids()) limit 1`).data;
+  const [days, setDays] = React.useState<string | null>(null);
+  const value = days ?? (row ? String(row.trial_follow_up_days) : '');
+  const save = useMutation({
+    mutationFn: () => runAs(session, q => q(`select app.set_trial_follow_up_days($1, $2)`, [row!.id, Number(value)])),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ['db'] }); setDays(null); },
+  });
+  if (!row) return null;
+  const n = Number(value);
+  return (
+    <section aria-labelledby="tfu-h" className="min-w-0">
+      <h2 id="tfu-h" className="section-title border-b-2 border-ink pb-2">Following up trials</h2>
+      <label className="grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-3 py-3 text-[0.9062rem]">
+        <span><span className="font-semibold">Remind the office after, days</span>
+          <span className="block text-[0.8125rem] text-ink-3">When a child came to a trial and has not joined, it shows on Today and the office is told once, this many days after the trial.</span></span>
+        <Input aria-label="Remind the office after, days" type="number" min={1} max={30} value={value} onChange={e => setDays(e.target.value)} />
+      </label>
+      {save.error != null && <ErrorState error={save.error} />}
+      <Button size="sm" onClick={() => save.mutate()} loading={save.isPending}
+        disabled={days == null || !(n >= 1 && n <= 30) || n === row.trial_follow_up_days}>Save</Button>
+    </section>
   );
 }

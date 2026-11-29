@@ -262,3 +262,27 @@ export const ATTENTION_TRIAL_FEEDBACK = `select * from app.trials_to_decide(
 export type ExamFeesUnpaid = { session_id: string; title: string; exam_on: string; unpaid: number; unbilled: number; owed_minor: number };
 export const ATTENTION_EXAM_FEES = `select * from app.exam_fees_unpaid(
   (select id from studio where id in (select app.studio_ids()) limit 1))`;
+
+/* ── Round 6 (migration 0080) ───────────────────────────────────────────── */
+/** Accounts past their due date (SW-011). Row-level security limits a
+ *  location-limited administrator to their own families. */
+export type OverdueAccounts = { families: number; invoices: number; overdue_minor: string; oldest_due: string | null };
+export const ATTENTION_OVERDUE = `
+select count(distinct family_id)::int as families, count(*)::int as invoices,
+       coalesce(sum(total_minor - paid_minor), 0)::bigint as overdue_minor, min(due_on) as oldest_due
+  from invoice
+ where deleted_at is null and status in ('issued','part_paid') and due_on < current_date and total_minor > paid_minor`;
+
+/** Trials attended and not converted, past the school's follow-up day (SW-025). */
+export type TrialFollowUp = { trial_id: string; enquiry_id: string | null; child: string; class_name: string;
+  attended_on: string; days: number; recommendation: string | null; reminded_at: string | null };
+export const ATTENTION_TRIAL_FOLLOW_UP = `select * from app.trials_to_follow_up(
+  (select id from studio where id in (select app.studio_ids()) limit 1))`;
+
+/** Children whose attendance, re-enrolment or account suggests a call (SW-015), not yet followed up. */
+export type RetentionSignal = { student_id: string; student: string; family_id: string; family: string;
+  class_id: string | null; class_name: string | null; signal: 'attendance' | 'not_reenrolled' | 'overdue';
+  reason: string; since: string | null; open: boolean; follow_up: 'called' | 'emailed' | 'not_needed' | null;
+  follow_up_note: string | null; follow_up_by: string | null; follow_up_at: string | null };
+export const ATTENTION_RETENTION = `select * from app.retention_signals(
+  (select id from studio where id in (select app.studio_ids()) limit 1)) where open`;

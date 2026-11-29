@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { Shell } from './shell';
 import { useRows, useRow } from '@/lib/query';
-import { Beats, Button, EmptyState, ErrorState, Skeleton, SectionHead } from '@/components/ui';
+import { Beats, Button, EmptyState, ErrorState, Skeleton, SectionHead, StatusLine } from '@/components/ui';
 import * as Q from '@/lib/repos/dashboard';
 import { CHECK_GAPS_TODAY, SAFEGUARDING_TODAY, type CheckGap } from '@/lib/repos/safeguarding';
 import { SUMMARY, PAYMENT_EXCEPTIONS, type BillingSummary, type PaymentException } from '@/lib/repos/billing';
@@ -130,8 +130,10 @@ function NeedsAttention() {
   // Payment exceptions (SW-018): the same queue as Billing's, shared cache.
   const exc = useRows<PaymentException>(['payment-exceptions'], PAYMENT_EXCEPTIONS);
   const cap = useRows<{ id: string; name: string; capacity: number; enrolled: number; waiting: number; pct: number }>(['att-cap'], Q.ATTENTION_CAPACITY);
-  const trials = useRows<{ id: string; contact_name: string; child_name: string; class_name: string }>(['att-trials'], Q.ATTENTION_TRIALS);
-  const lapsed = useRows<{ id: string; first_name: string; last_name: string; class_name: string }>(['att-lapsed'], Q.ATTENTION_LAPSED);
+  // Trials past the school's follow-up day (SW-025), children to check on (SW-015), accounts overdue (SW-011).
+  const trials = useRows<Q.TrialFollowUp>(['att-trial-follow-up'], Q.ATTENTION_TRIAL_FOLLOW_UP);
+  const retention = useRows<Q.RetentionSignal>(['att-retention'], Q.ATTENTION_RETENTION);
+  const overdue = useRow<Q.OverdueAccounts>(['att-overdue'], Q.ATTENTION_OVERDUE);
   const reqs = useRow<{ open_requests: number; pending_entries: number; medical_updates: number }>(['att-requests'], Q.ATTENTION_REQUESTS);
   const msgs = useRow<{ awaiting: number; names: string | null }>(['att-messages'], Q.ATTENTION_MESSAGES);
   // Emails and texts that did not arrive in the last 7 days (SW-004).
@@ -145,7 +147,7 @@ function NeedsAttention() {
   // Safeguarding setup (F1, N-06): until a lead is named, and anything to review.
   const sg = useRow<{ no_lead: boolean; media_links: number; holds_due: number }>(['att-safeguarding'], SAFEGUARDING_TODAY);
   const [all, setAll] = React.useState(false);
-  const loading = undelivered.isLoading || sg.isLoading || regs.isLoading || tfb.isLoading || xfees.isLoading || checks.isLoading || exc.isLoading || cap.isLoading || trials.isLoading || lapsed.isLoading || reqs.isLoading || msgs.isLoading || follow.isLoading;
+  const loading = undelivered.isLoading || sg.isLoading || regs.isLoading || tfb.isLoading || xfees.isLoading || checks.isLoading || exc.isLoading || cap.isLoading || trials.isLoading || retention.isLoading || overdue.isLoading || reqs.isLoading || msgs.isLoading || follow.isLoading;
   const names = (list: string[], max = 3) => list.slice(0, max).join(', ') + (list.length > max ? '…' : '');
 
   const items: Item[] = [];
@@ -184,6 +186,10 @@ function NeedsAttention() {
   if (live.length) items.push({ key: 'pay', n: live.length, when: 'today',
     urgent: live.some(e => e.kind !== 'held_credit' && e.kind !== 'unmatched'), href: '/billing', action: 'Sort out',
     headline: `Payment exception${live.length === 1 ? '' : 's'}`, detail: exceptionsSummary(live) });
+  const od = overdue.data;
+  if (od && od.families > 0) items.push({ key: 'overdue', n: od.families, when: 'today', href: '/billing', action: 'Chase',
+    headline: `Account${od.families === 1 ? '' : 's'} overdue`,
+    detail: `${money(od.overdue_minor)} on ${od.invoices} invoice${od.invoices === 1 ? '' : 's'}${od.oldest_due ? ` · oldest due ${relativeDay(od.oldest_due)}` : ''}` });
   const due = (follow.data ?? []).filter(f => f.due_now);
   const soon = (follow.data ?? []).filter(f => !f.due_now);
   if (due.length) items.push({ key: 'follow-now', n: due.length, when: 'today', href: '/enrolment', action: 'Follow up',
@@ -198,12 +204,17 @@ function NeedsAttention() {
     headline: 'Requests to answer', detail: [r.pending_entries ? `${r.pending_entries} event entr${r.pending_entries === 1 ? 'y' : 'ies'}` : '', r.open_requests ? `${r.open_requests} question${r.open_requests === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') });
   if (soon.length) items.push({ key: 'follow-soon', n: soon.length, when: 'week', href: '/enrolment', action: 'See who',
     headline: `Enquiry follow-up${soon.length === 1 ? '' : 's'} later this week`, detail: soon.slice(0, 3).map(f => `${f.child_name ?? f.contact_name} (${relativeDay(f.next_action_on)})`).join(', ') + (soon.length > 3 ? '…' : '') });
-  if (trials.data?.length) items.push({ key: 'trial', n: trials.data.length, when: 'week', href: '/enrolment', action: 'Follow up',
-    headline: 'Trials attended, not enrolled', detail: names(trials.data.map(t => t.child_name)) });
-  cap.data?.filter(c => c.waiting > 0).forEach(c => items.push({ key: c.id, n: c.waiting, when: 'week', href: '/classes', action: 'Waiting list',
+  // A trial already on "Trials to decide" is not listed twice.
+  const follow_ = (trials.data ?? []).filter(t => !tfb.data?.some(d => d.trial_id === t.trial_id));
+  if (follow_.length) items.push({ key: 'trial-follow-up', n: follow_.length, when: 'today', action: 'Follow up',
+    href: follow_.length === 1 && follow_[0]!.enquiry_id ? `/enrolment?enquiry=${follow_[0]!.enquiry_id}` : '/enrolment',
+    headline: `Trial${follow_.length === 1 ? '' : 's'} to follow up`,
+    detail: follow_.slice(0, 2).map(t => `${t.child}, ${t.class_name}, ${t.days} day${t.days === 1 ? '' : 's'} ago${t.recommendation ? ` (${TRIAL_REC_WORD[t.recommendation]})` : ''}`).join(' · ')
+      + (follow_.length > 2 ? '…' : '') });
+  cap.data?.filter(c => c.waiting > 0).forEach(c => items.push({ key: c.id, n: c.waiting, when: 'week', href: `/classes?id=${c.id}`, action: 'Waiting list',
     headline: `Waiting for ${c.name}`, detail: `Class full · ${c.enrolled} of ${c.capacity}` }));
-  if (lapsed.data?.length) { const n = new Set(lapsed.data.map(l => l.id)).size; items.push({ key: 'lapsed', n, when: 'week', href: '/people?filter=lapsed', action: 'See who',
-    headline: `Missed three classes in a row`, detail: lapsed.data.slice(0, 3).map(l => `${l.first_name} ${l.last_name}`).join(', ') + (n > 3 ? '…' : '') }); }
+  if (retention.data?.length) { const n = new Set(retention.data.map(l => l.student_id)).size; items.push({ key: 'retention', n, when: 'week', href: '/reports#r-signals', action: 'See who',
+    headline: `Student${n === 1 ? '' : 's'} to check on`, detail: retention.data.slice(0, 2).map(l => `${l.student}: ${l.reason.charAt(0).toLowerCase()}${l.reason.slice(1)}`).join(' · ') + (retention.data.length > 2 ? '…' : '') }); }
 
   const g = groupAttention(items, 5, all);
   const anyUrgent = items.some(i => i.urgent);
@@ -230,7 +241,10 @@ function NeedsAttention() {
     <section>
       <SectionHead title="Needs attention" meta={loading ? undefined : items.length ? `${items.length} thing${items.length === 1 ? '' : 's'}` : undefined} />
       {loading && <div className="space-y-3 pt-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12" />)}</div>}
-      {!loading && items.length === 0 && <EmptyState title="Nothing needs you" body="No one waiting for a reply, no follow-ups due, and everyone is turning up." />}
+      {!loading && items.length === 0 && <EmptyState title="Done for today" body="Registers are complete, accounts are up to date and nobody is waiting on you." />}
+      {!loading && items.length > 0 && !items.some(i => i.when === 'today') && (
+        <StatusLine className="pt-3" title="Done for today" detail="Nothing needs you today. Coming up this week:" />
+      )}
       {group('Today', g.today)}
       {group('This week', g.week)}
       {!loading && anyUrgent && <p className="pt-2 text-[0.7812rem] text-ink-3">Red numbers are urgent: deal with them first.</p>}

@@ -70,6 +70,14 @@ const office = (who: Who): Entry[] => [
   { who, screen: '/today', name: 'billing.SUMMARY', sql: B.SUMMARY },
   { who, screen: '/today', name: 'billing.PAYMENT_EXCEPTIONS (Today)', sql: B.PAYMENT_EXCEPTIONS },
   { who, screen: '/today', name: 'safeguarding.SAFEGUARDING_TODAY', sql: S.SAFEGUARDING_TODAY },
+  // Round 6 action centre (0080)
+  { who, screen: '/today', name: 'dashboard.ATTENTION_REGISTERS', sql: Dash.ATTENTION_REGISTERS },
+  { who, screen: '/today', name: 'dashboard.ATTENTION_TRIAL_FEEDBACK', sql: Dash.ATTENTION_TRIAL_FEEDBACK },
+  { who, screen: '/today', name: 'dashboard.ATTENTION_OVERDUE', sql: Dash.ATTENTION_OVERDUE },
+  { who, screen: '/today', name: 'dashboard.ATTENTION_TRIAL_FOLLOW_UP', sql: Dash.ATTENTION_TRIAL_FOLLOW_UP },
+  { who, screen: '/today', name: 'dashboard.ATTENTION_RETENTION', sql: Dash.ATTENTION_RETENTION },
+  { who, screen: '/reports', name: 'reports.RETENTION_SIGNALS', sql: R.RETENTION_SIGNALS },
+  { who, screen: '/events', name: 'events.EVENT_READINESS', sql: E.EVENT_READINESS, params: c => [c.event] },
   // People
   { who, screen: '/people', name: 'people.FAMILIES', sql: P.FAMILIES },
   { who, screen: '/people', name: 'people.STUDENTS', sql: P.STUDENTS },
@@ -141,6 +149,8 @@ export const SCREENS: Entry[] = [
   { who: 'guardian', screen: '/family', name: 'family.MY_BALANCE', sql: F.MY_BALANCE },
   { who: 'guardian', screen: '/family', name: 'family.MY_INVOICES', sql: F.MY_INVOICES },
   { who: 'guardian', screen: '/family', name: 'family.MY_COMING_UP', sql: F.MY_COMING_UP },
+  { who: 'guardian', screen: '/family', name: 'family.MY_ACTIONS', sql: F.MY_ACTIONS },
+  { who: 'guardian', screen: '/family/events', name: 'events.MY_EVENT_READINESS', sql: E.MY_EVENT_READINESS },
   { who: 'guardian', screen: '/family', name: 'family.MY_CLASHES', sql: F.MY_CLASHES, params: nextDays(14) },
   { who: 'guardian', screen: '/family/children', name: 'family.MY_CONTACTS', sql: F.MY_CONTACTS },
   { who: 'guardian', screen: '/family/children', name: 'family.MY_GUARDIANS', sql: F.MY_GUARDIANS },
