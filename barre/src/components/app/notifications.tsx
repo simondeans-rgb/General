@@ -23,6 +23,7 @@ const KIND: Record<string, string> = {
   medical_updated: 'Medical update', request: 'Request', request_answered: 'Answered', teacher_changed: 'Teacher change',
   schedule_change: 'Class change', cover_assigned: 'Cover', contact_updated: 'Contact details', message_reminder: 'Reminder', safeguarding: 'Safeguarding', staff_check_due: 'Check due', milestone: 'Milestone', feedback_published: 'Feedback', report_shared: 'Report', absence_reported: 'Absence', makeup_offer: 'Make-up', register_overdue: 'Register', trial_feedback: 'Trial', exam_fee_unpaid: 'Exam fee',
   invoice_issued: 'Invoice', payment_received: 'Payment', event_invite: 'Event',
+  consent: 'Consent', consent_request: 'Consent', student_login: 'Login', retention_due: 'Records', retention_applied: 'Records',
 };
 const URGENT: Record<string, string> = { payment_failed: 'text-critical', safeguarding: 'text-critical', medical_updated: 'text-caution', schedule_change: 'text-caution', staff_check_due: 'text-caution' };
 
@@ -135,7 +136,8 @@ export function NotificationBell() {
                       className={cn('relative block w-full py-3 pl-5 pr-4 text-left hover:bg-surface-2/70')}>
                       {!n.read_at && <span aria-hidden className="absolute bottom-3 left-0 top-3 w-[3px] rounded-r-[2px] bg-accent" />}
                       <span className="flex items-baseline gap-2 text-[0.7812rem]">
-                        <span className={cn('font-semibold uppercase tracking-[0.05em]', URGENT[n.kind] ?? 'text-ink-3')}>{KIND[n.kind] ?? 'Update'}</span>
+                        <span className={cn('font-semibold uppercase tracking-[0.05em]', n.priority === 'urgent' ? 'text-critical' : URGENT[n.kind] ?? 'text-ink-3')}>
+                          {n.priority === 'urgent' ? `Urgent · ${KIND[n.kind] ?? 'Update'}` : KIND[n.kind] ?? 'Update'}</span>
                         <span className="ml-auto shrink-0 text-ink-3">{dayDateTime(n.created_at)}</span>
                       </span>
                       <span className={cn('mt-0.5 block text-[0.9062rem] leading-snug', !n.read_at ? 'font-semibold text-ink' : 'text-ink-2')}>
