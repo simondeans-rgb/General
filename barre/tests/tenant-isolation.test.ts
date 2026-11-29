@@ -84,6 +84,7 @@ afterAll(async () => { await closeDb(); });
 /** Global reference rows that everyone may read, and why. */
 const SHARED: Record<string, string> = {
   plan: 'the price list of Swayvo plans, the same for every school',
+  framework_template: 'Swayvo’s starter skill lists per dance style, the same for every school (0078)',
 };
 
 describe('every table, every role of another school (SW-002)', () => {
@@ -256,6 +257,8 @@ const ANSWERS: Record<string, string> = {
   'app.in_scope(uuid)': 'about the caller’s chosen school',
   'app.wants(uuid,text,text)': 'a yes/no notification preference, default yes; no detail',
   'app.kind_priority(text)': 'constant', 'app.class_band(uuid)': 'an age band label for a class',
+  'app.default_class_depth(uuid)': 'a class’s tracking level (Light, Structured, Advanced) from its age band; no personal data',
+  'app.student_depth(uuid)': 'the tracking level that applies to a child: one word, no personal data',
   'app.current_term_start(uuid)': 'a term start date, as on the public timetable',
   'app.class_enrolled_count(uuid)': 'a head count, shown on the public timetable as places left',
   'app.class_waitlist_count(uuid)': 'a head count, shown on the public timetable',
