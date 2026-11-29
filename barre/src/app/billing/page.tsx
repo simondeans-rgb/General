@@ -20,6 +20,8 @@ import { useLocationFilter } from '@/components/app/location-filter';
 import { cardPaymentsEnabled, invoiceState } from '@/lib/payments/invoice-status';
 import { paidAndCredited } from '@/lib/office-words';
 import { refreshAfterWrite } from '@/lib/write';
+import { newIdempotencyKey } from '@/lib/payments/idempotency';
+import { PaymentExceptions } from '@/components/app/payment-exceptions';
 import { announceSaved } from '@/lib/saved';
 import { useSession } from '@/lib/auth/session';
 import { useSelection } from '@/lib/use-selection';
@@ -161,6 +163,9 @@ function Billing() {
               note={s && (Number(s.credit_minor) > 0 ? `${money(s.credit_minor)} held as credit` : 'Card, transfer and cash')} />
           </dl>
         </section>
+
+        {/* What went wrong with money, and what resolves it (SW-018). */}
+        <PaymentExceptions onOpenInvoice={id => select(id)} />
 
         <div className={cn('gap-x-10 gap-y-8', selected ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:items-start' : 'block')}>
           <section aria-labelledby="inv-h" className="min-w-0">
@@ -535,10 +540,12 @@ function RecordPaymentSheet({ invoice, onClose }: { invoice: B.InvoiceDetail; on
   const [amount, setAmount] = React.useState((owed / 100).toFixed(2));
   const [method, setMethod] = React.useState('bank_transfer');
   const [note, setNote] = React.useState('');
+  // One key for this form: submitted twice, the money is recorded once (0074).
+  const [key] = React.useState(newIdempotencyKey);
   const minor = toMinor(amount);
   const tooMuch = minor != null && minor > owed;
   const save = useLedgerMutation(() => (q: any) =>
-    q(B.RECORD_PAYMENT, [invoice.family_id, minor, method, invoice.id, note || null]), onClose,
+    q(B.RECORD_PAYMENT_ONCE, [invoice.family_id, minor, method, invoice.id, note || null, key]), onClose,
     () => `Recorded ${money(minor)} against ${invoice.number}`);
 
   return (

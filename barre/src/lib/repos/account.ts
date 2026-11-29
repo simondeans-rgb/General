@@ -75,14 +75,14 @@ select at, summary from audit_log where entity = 'support_session' order by at d
 export const GRANT = `select app.grant_support_access($1, $2, $3)`;
 export const REVOKE_GRANT = `select app.revoke_support_access($1)`;
 
-/** Everything a school holds, for its own export. Each runs under RLS as the owner. */
-export const EXPORT_TABLES = [
-  'studio', 'location', 'room', 'term', 'term_break', 'dance_style', 'level', 'staff_member',
-  'family', 'guardian', 'student', 'emergency_contact', 'medical_record', 'consent_record',
-  'class', 'class_session', 'enrolment', 'trial', 'waitlist_entry', 'enquiry', 'attendance_record',
-  'invoice', 'invoice_item', 'payment', 'communication', 'communication_template',
-  'studio_event', 'event_participant', 'studio_request', 'feedback_note', 'skill_assessment',
-] as const;
+/** Everything a school holds, for its own export (0075): every table with a
+ *  studio_id and those hanging off them, found from the catalogue. Owners
+ *  only; live secrets (calendar feed links) are left out of the file. */
+export const SCHOOL_EXPORT = `select app.school_export($1) as data`;
+/** Ledger and balance mismatches, rows pointing at nothing or at another
+ *  school, live rows under deleted ones, classes over capacity (0075). */
+export type IntegrityProblem = { check_name: string; severity: 'error' | 'warning'; entity: string; entity_id: string | null; detail: string };
+export const INTEGRITY_CHECK = `select * from app.integrity_check($1)`;
 
 /** The school's history (app.audit_history, owners), changes made by people
  *  only unless $7 asks for automatic ones too (U4): otherwise imports,
