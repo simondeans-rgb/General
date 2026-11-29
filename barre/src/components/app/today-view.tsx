@@ -8,10 +8,10 @@ import { useRows, useRow } from '@/lib/query';
 import { Beats, Button, EmptyState, ErrorState, Skeleton, SectionHead } from '@/components/ui';
 import * as Q from '@/lib/repos/dashboard';
 import { CHECK_GAPS_TODAY, SAFEGUARDING_TODAY, type CheckGap } from '@/lib/repos/safeguarding';
-import { SUMMARY, type BillingSummary } from '@/lib/repos/billing';
+import { SUMMARY, PAYMENT_EXCEPTIONS, type BillingSummary, type PaymentException } from '@/lib/repos/billing';
+import { liveExceptions, exceptionsSummary } from './payment-exceptions';
 import { money, time, dayRange, dateLong, relativeDay, dayDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import { cardPaymentsEnabled } from '@/lib/payments/invoice-status';
 import { groupAttention } from '@/lib/office-words';
 
 const TRIAL_REC_WORD: Record<string, string> = { ready: 'ready to join', other_class: 'better in another class', not_ready: 'not ready yet' };
@@ -126,7 +126,8 @@ function TodaysClasses({ rows, loading, error, retry }: { rows?: Q.SessionRow[];
 type Item = { key: string; n: number; when: 'today' | 'week'; urgent?: boolean; headline: string; detail: string; href: string; action: string };
 
 function NeedsAttention() {
-  const pay = useRow<{ failed: number; failed_minor: string; outstanding_minor: string; unpaid_invoices: number }>(['att-pay'], Q.ATTENTION_PAYMENTS);
+  // Payment exceptions (SW-018): the same queue as Billing's, shared cache.
+  const exc = useRows<PaymentException>(['payment-exceptions'], PAYMENT_EXCEPTIONS);
   const cap = useRows<{ id: string; name: string; capacity: number; enrolled: number; waiting: number; pct: number }>(['att-cap'], Q.ATTENTION_CAPACITY);
   const trials = useRows<{ id: string; contact_name: string; child_name: string; class_name: string }>(['att-trials'], Q.ATTENTION_TRIALS);
   const lapsed = useRows<{ id: string; first_name: string; last_name: string; class_name: string }>(['att-lapsed'], Q.ATTENTION_LAPSED);
@@ -141,7 +142,7 @@ function NeedsAttention() {
   // Safeguarding setup (F1, N-06): until a lead is named, and anything to review.
   const sg = useRow<{ no_lead: boolean; media_links: number; holds_due: number }>(['att-safeguarding'], SAFEGUARDING_TODAY);
   const [all, setAll] = React.useState(false);
-  const loading = sg.isLoading || regs.isLoading || tfb.isLoading || xfees.isLoading || checks.isLoading || pay.isLoading || cap.isLoading || trials.isLoading || lapsed.isLoading || reqs.isLoading || msgs.isLoading || follow.isLoading;
+  const loading = sg.isLoading || regs.isLoading || tfb.isLoading || xfees.isLoading || checks.isLoading || exc.isLoading || cap.isLoading || trials.isLoading || lapsed.isLoading || reqs.isLoading || msgs.isLoading || follow.isLoading;
   const names = (list: string[], max = 3) => list.slice(0, max).join(', ') + (list.length > max ? '…' : '');
 
   const items: Item[] = [];
@@ -173,10 +174,13 @@ function NeedsAttention() {
     headline: `Legal hold${sg.data.holds_due === 1 ? '' : 's'} to review`, detail: 'Keep a hold only while it is still needed' });
   if (checks.data?.length) items.push({ key: 'checks', n: checks.data.length, when: 'today', urgent: true, href: '/safeguarding', action: 'See who',
     headline: 'Staff checks to sort', detail: checks.data.slice(0, 2).map(c => `${c.name}: ${c.issue}`).join(' · ') + (checks.data.length > 2 ? '…' : '') });
-  // Card payments are not connected in this build, so a declined card cannot
-  // happen for real: the demo's sample failures are not shown as live work (U3).
-  if (cardPaymentsEnabled() && pay.data && pay.data.failed > 0) items.push({ key: 'pay', n: pay.data.failed, when: 'today', urgent: true, href: '/billing',
-    action: 'Retry', headline: `Card payment${pay.data.failed === 1 ? '' : 's'} failed`, detail: `${money(pay.data.failed_minor)} declined` });
+  // Card payments are not connected in this build, so a declined card or a
+  // dispute cannot happen for real: the demo's sample card rows are not shown
+  // as live work (U3). Unplaced money and overpayments are real either way.
+  const live = liveExceptions(exc.data);
+  if (live.length) items.push({ key: 'pay', n: live.length, when: 'today',
+    urgent: live.some(e => e.kind !== 'held_credit' && e.kind !== 'unmatched'), href: '/billing', action: 'Sort out',
+    headline: `Payment exception${live.length === 1 ? '' : 's'}`, detail: exceptionsSummary(live) });
   const due = (follow.data ?? []).filter(f => f.due_now);
   const soon = (follow.data ?? []).filter(f => !f.due_now);
   if (due.length) items.push({ key: 'follow-now', n: due.length, when: 'today', href: '/enrolment', action: 'Follow up',
