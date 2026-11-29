@@ -81,7 +81,8 @@ function Billing() {
   const [query, setQuery] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [running, setRunning] = React.useState(false);
-  // Billing runs and discount rules wait behind "Show advanced settings" in simpler mode (SW-028).
+  // Discount rules and the Xero file wait behind "Show advanced settings" in simpler mode (SW-028);
+  // billing a whole term stays to hand, as small schools bill termly too.
   const sm = useSimpleMode();
   const simple = sm.hide || !sm.settled;
   const [reminding, setReminding] = React.useState(false);
@@ -127,9 +128,9 @@ function Billing() {
       subtitle={s ? `${money(s.outstanding_minor)} outstanding across ${s.owing_families} famil${s.owing_families === 1 ? 'y' : 'ies'}${loc.current ? ` at ${loc.current}` : ''}` : undefined}
       actions={<div className="flex gap-2">
         <ExportButton location={loc.current || null} xero={!simple} />
-        {!simple && <Button size="sm" aria-label="Billing runs" onClick={() => setRunning(true)}>
+        <Button size="sm" aria-label="Billing runs" onClick={() => setRunning(true)}>
           <CalendarRange className="size-4" aria-hidden /> <span className="hidden sm:inline">Billing runs</span>
-        </Button>}
+        </Button>
         <Button size="sm" variant="primary" aria-label="New invoice" onClick={() => setCreating(true)}>
           <Plus className="size-4" aria-hidden /> <span className="hidden sm:inline">New invoice</span>
         </Button>
@@ -269,7 +270,7 @@ function Billing() {
         </div>
 
         <AbsenceCredits />
-        <Advanced what="billing runs for a whole term, discount rules and the Xero file">{null}</Advanced>
+        <Advanced what="discount rules and the Xero file">{null}</Advanced>
       </div>
 
       {running && <BillingRunPanel onClose={() => setRunning(false)} />}

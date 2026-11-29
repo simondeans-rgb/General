@@ -15,7 +15,7 @@ export type TodayCounts = {
 
 export const TODAY_COUNTS = `
 with todays as (
-  select cs.* from class_session cs
+  select cs.id, cs.class_id, cs.status, cs.teacher_id from class_session cs
    where cs.deleted_at is null
      and (cs.starts_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date
 )

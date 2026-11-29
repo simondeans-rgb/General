@@ -176,13 +176,13 @@ select s.id, s.first_name, s.last_name, s.preferred_name, s.date_of_birth,
 
 /** What the teacher wrote about how the session went. */
 export const SESSION_NOTES = `
-select cs.id, cs.notes, cs.register_closed_at, cs.status, cs.class_id
+select cs.id, app.session_notes(cs.id) as notes, cs.register_closed_at, cs.status, cs.class_id
   from class_session cs where cs.id = $1 and cs.deleted_at is null`;
 
 export const SAVE_SESSION_NOTES = `
 update class_session set notes = nullif(btrim($2), ''), updated_at = now()
  where id = $1
-returning id, notes`;
+returning id`;
 
 /** MARK_ATTENDANCE clears the reason along with the mark, which is right: a
  *  child marked present has no absence to explain. This sets the reason on a

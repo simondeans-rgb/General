@@ -92,7 +92,7 @@ describe('teaching handover for cover (SW-026)', () => {
       expect((await q(`select note from app.cover_handovers($1)`, [s.id]))[0].note).toBe('Watch the new girl on the left');
       // A parent with a child in the class reads the session, but not the note.
       await become(svc, USERS.guardianA);
-      const seen = await q(`select * from class_session where id = $1`, [s.id]);
+      const seen = await q(`select id, starts_at, status from class_session where id = $1`, [s.id]);
       expect(seen.length).toBe(1);
       expect(JSON.stringify(seen)).not.toContain('new girl');
       await become(svc, USERS.teacherTap);
@@ -100,6 +100,27 @@ describe('teaching handover for cover (SW-026)', () => {
                                and status = 'scheduled' and teacher_id is null order by starts_at limit 1`, [CLASS.juniorTap]);
       await q(`select app.request_cover($1, 'Away', 'Music is on the class page')`, [s2.id]);
       expect((await q(`select note from app.cover_handovers($1)`, [s2.id]))[0].note).toBe('Music is on the class page');
+    });
+  });
+});
+
+describe('a teacher’s notes on a class (0086)', () => {
+  it('the class’s teacher and the office read them; families, students and other teachers cannot', async () => {
+    const { asUser: as2, USERS: U, CLASS: C, expectRejected: rej } = await import('./helpers');
+    const T = await import('../src/lib/repos/teaching');
+    await as2(U.teacherTap, async (q, svc) => {
+      const [{ id }] = await svc(`select id from class_session where class_id = $1 and deleted_at is null order by starts_at limit 1`, [C.juniorTap]);
+      await q(T.SAVE_SESSION_NOTES, [id, 'Watch Ella’s left ankle; chase exam forms']);
+      expect((await q(T.SESSION_NOTES, [id]))[0].notes).toMatch(/ankle/);
+      const read = async (who: string) => {
+        await svc(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: who, role: 'authenticated' })]);
+        return (await q(T.SESSION_NOTES, [id]))[0]?.notes ?? null;
+      };
+      expect(await read(U.admin)).toMatch(/ankle/);
+      expect(await read(U.teacherStreet)).toBeNull();
+      expect(await read(U.guardianA)).toBeNull();
+      expect(await rej(() => q(`select notes from class_session where id = $1`, [id]))).toMatch(/permission denied/);
+      expect(await rej(() => q(`select * from class_session where id = $1`, [id]))).toMatch(/permission denied/);
     });
   });
 });

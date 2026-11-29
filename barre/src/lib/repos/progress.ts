@@ -94,7 +94,7 @@ export type FeedbackKid = { student_id: string; first_name: string; last_name: s
   going_well_chips: string[] | null; work_on_chips: string[] | null; note: string | null; work_on_note: string | null;
   work_on_resource_id: string | null };
 export const SESSION_FEEDBACK = `
-with cs as (select * from class_session where id = $1),
+with cs as (select id, class_id, starts_at from class_session where id = $1),
 kids as (
   select e.student_id, null::text as visiting, 0 as pri from cs
     join enrolment e on e.class_id = cs.class_id and e.deleted_at is null
