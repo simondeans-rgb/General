@@ -131,7 +131,7 @@ create or replace function app.message_delivery(p_comm uuid)
 declare c communication;
 begin
   select * into c from communication where communication.id = p_comm and deleted_at is null;
-  if c.id is null or not (app.is_admin(c.studio_id) or c.sent_by = auth.uid()) then
+  if c.id is null or not coalesce(app.is_admin(c.studio_id) or c.sent_by = auth.uid(), false) then
     raise exception 'FORBIDDEN: only the sender or the office can see how this was delivered' using errcode = 'insufficient_privilege';
   end if;
   return query
@@ -335,3 +335,156 @@ revoke all on function app.message_delivery(uuid), app.message_delivery_summary(
   app.resend_delivery(uuid, text), app.resolve_delivery(uuid, text, text) from public;
 grant execute on function app.message_delivery(uuid), app.message_delivery_summary(uuid[]), app.delivery_problems(int),
   app.resend_delivery(uuid, text), app.resolve_delivery(uuid, text, text) to authenticated;
+
+-- ============================================================================
+-- School isolation fixes (SW-001, SW-002), found by tests/tenant-isolation.
+-- ============================================================================
+
+-- The schools a parent or a student with their own login belongs to.
+create or replace function app.family_studio_ids() returns setof uuid
+  language sql stable security definer set search_path = public, app, pg_temp as $$
+  select g.studio_id from guardian g where g.user_id = auth.uid() and g.deleted_at is null and app.in_scope(g.studio_id)
+  union
+  select s.studio_id from student s where s.id = app.student_self_id()
+$$;
+grant execute on function app.family_studio_ids() to authenticated;
+
+-- 1. A student with a login saw studio-wide news from every school.
+drop policy comm_student_read on communication;
+create policy comm_student_read on communication for select
+  using (deleted_at is null and app.student_self_id() is not null
+    and studio_id in (select app.family_studio_ids()) and (
+    kind = 'studio_announcement'
+    or (kind = 'class_broadcast' and class_id in (
+          select e.class_id from enrolment e
+           where e.student_id = app.student_self_id()
+             and e.status = 'active' and e.deleted_at is null))));
+
+-- 2. Any parent or student saw every school's published school-wide events.
+drop policy event_family_read on studio_event;
+create policy event_family_read on studio_event for select
+  using (deleted_at is null and status = 'published' and (
+    (student_id is null and studio_id in (select app.family_studio_ids()))
+    or student_id = app.student_self_id()
+    or student_id in (select app.guardian_student_ids())));
+
+-- 3. Resources with no assignment, and those assigned to a whole school,
+--    were offered for any student id — or none — so anyone, signed in or not,
+--    could read every school's general resources. Now only for a student the
+--    caller may see, and only that student's school.
+create or replace function app.resource_ids_for_student(p_student uuid) returns setof uuid
+  language sql stable security definer set search_path = public, app, pg_temp as $$
+  with me as (
+    select s.id, s.studio_id from student s
+     where s.id = p_student and s.deleted_at is null
+       and (s.id = app.student_self_id() or s.id in (select app.guardian_student_ids())
+            or s.studio_id in (select app.staff_studio_ids()))
+  )
+  select x.id from (
+    select r.id from resource r, me
+     where r.studio_id = me.studio_id and r.deleted_at is null and not r.shows_children
+       and not exists (select 1 from resource_assignment a
+                        where a.resource_id = r.id and a.deleted_at is null)
+    union
+    select a.resource_id from resource_assignment a, me
+     where a.deleted_at is null and (
+       a.scope = 'studio'
+       or (a.scope = 'student' and a.student_id = me.id)
+       or (a.scope = 'class' and a.class_id in (
+             select e.class_id from enrolment e
+              where e.student_id = me.id and e.status = 'active' and e.deleted_at is null))
+       or (a.scope = 'level' and a.level_id in (
+             select c.level_id from enrolment e join class c on c.id = e.class_id
+              where e.student_id = me.id and e.status = 'active' and e.deleted_at is null)))
+  ) x
+  join resource r on r.id = x.id and r.deleted_at is null
+  join me on me.studio_id = r.studio_id
+  where not r.shows_children
+     or (app.resource_family_visible(r.id)
+         and exists (select 1 from resource_assignment a
+                      where a.resource_id = r.id and a.deleted_at is null and a.scope <> 'studio'
+                        and (a.scope <> 'student' or a.student_id = me.id)
+                        and (a.scope <> 'class' or a.class_id in (
+                              select e.class_id from enrolment e
+                               where e.student_id = me.id and e.status = 'active' and e.deleted_at is null))
+                        and (a.scope <> 'level' or a.level_id in (
+                              select c.level_id from enrolment e join class c on c.id = e.class_id
+                               where e.student_id = me.id and e.status = 'active' and e.deleted_at is null))))
+$$;
+
+-- 4. Logging practice: with no student login, the check came out null and
+--    so passed: anyone signed in could log practice against any child of
+--    any school.
+create or replace function app.log_practice(p_student uuid, p_minutes int, p_what text default null, p_on date default current_date) returns uuid
+  language plpgsql security definer set search_path = public, app, pg_temp as $$
+declare s student; pid uuid;
+begin
+  select * into s from student where id = p_student and deleted_at is null;
+  if s.id is null or not coalesce(s.id = app.student_self_id() or s.id in (select app.guardian_student_ids()), false) then
+    raise exception 'FORBIDDEN: log practice for yourself or your own child' using errcode = 'insufficient_privilege';
+  end if;
+  insert into practice_log (studio_id, student_id, practised_on, minutes, what, logged_by)
+  values (s.studio_id, s.id, coalesce(p_on, current_date), p_minutes, nullif(btrim(p_what), ''), auth.uid()) returning id into pid;
+  return pid;
+end $$;
+
+-- 5. A family's credit on account could be read for any family id, by
+--    anyone. Run as the caller instead, so payments row security applies:
+--    the office sees its families, a parent their own. Functions that use it
+--    internally run as the owner, so they see the same as before.
+alter function app.family_available_credit(uuid) security invoker;
+
+-- 6. Making a class's sessions: anyone could ask for any class. Now run as
+--    the caller: only the office can read the class and write its sessions.
+alter function app.generate_class_sessions(uuid) security invoker;
+
+-- 7. Default feedback chips could be added to any school by anyone. Only
+--    the trigger on a new school (0049) needs it, and that runs as the owner.
+revoke all on function app.ensure_young_chips(uuid) from public, anon, authenticated;
+
+-- 8. "Invoice due" reminders: a caller with no user (anyone not signed in)
+--    was treated as the scheduler and ran them for every school. Only the
+--    scheduler's own role counts as the scheduler now.
+do $$
+declare src text;
+begin
+  select pg_get_functiondef('app.notify_invoices_due(uuid)'::regprocedure) into src;
+  if position('(auth.uid() is null or app.is_admin(i.studio_id)' in src) = 0 then
+    raise exception 'notify_invoices_due changed; update 0077';
+  end if;
+  execute replace(src, '(auth.uid() is null or app.is_admin(i.studio_id)',
+                  '((auth.uid() is null and current_setting(''role'', true) is distinct from ''authenticated'') or app.is_admin(i.studio_id)');
+end $$;
+revoke all on function app.notify_invoices_due(uuid) from public, anon;
+grant execute on function app.notify_invoices_due(uuid) to authenticated, service_role;
+
+-- 9a. What a family owes, whether they are within their account limit, and
+--    the class proposed for a child next term could be asked about any
+--    family or child. Only other database functions use them.
+revoke all on function app.family_owed(uuid), app.on_account_ok(uuid, bigint), app.propose_next_class(uuid, uuid, uuid)
+  from public, anon, authenticated;
+
+-- 9. "Only the sender or the office": for someone not signed in, the
+--    sender test came out null, and `not (false or null)` is null, which an
+--    IF treats as passing. So anyone could see who had read any message,
+--    and send reminders on it. The same shape is closed in the event consent
+--    list and media consent requests (a same-school teacher could pass when
+--    no teacher or author was recorded).
+create function app.patch_function(p_fn regprocedure, p_old text, p_new text) returns void
+  language plpgsql as $$
+declare src text := pg_get_functiondef(p_fn);
+begin
+  if position(p_old in src) = 0 then raise exception 'patch_function: % no longer contains the text to change', p_fn; end if;
+  execute replace(src, p_old, p_new);
+end $$;
+select app.patch_function('app.message_reach(uuid)'::regprocedure,
+  'not (app.is_admin(c.studio_id) or c.sent_by = auth.uid())', 'not coalesce(app.is_admin(c.studio_id) or c.sent_by = auth.uid(), false)');
+select app.patch_function('app.remind_unread(uuid)'::regprocedure,
+  'not (app.is_admin(c.studio_id) or c.sent_by = auth.uid())', 'not coalesce(app.is_admin(c.studio_id) or c.sent_by = auth.uid(), false)');
+select app.patch_function('app.event_consent_snapshot(uuid, timestamptz)'::regprocedure,
+  '(ev.teacher_user = auth.uid() and app.is_staff(ev.studio_id))', 'coalesce(ev.teacher_user = auth.uid() and app.is_staff(ev.studio_id), false)');
+select app.patch_function('app.request_media_consent(uuid)'::regprocedure,
+  'r.created_by = auth.uid()', 'coalesce(r.created_by = auth.uid(), false)');
+drop function app.patch_function(regprocedure, text, text);
+
+select app.speed_up_policies();
