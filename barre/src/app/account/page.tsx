@@ -68,7 +68,7 @@ export default function AccountPage() {
         {section === 'data' && ownerHere && acct && <>
           <SupportCard studioId={acct.id} />
           <RetentionCard studioId={acct.id} />
-          <ExportCard name={acct.name} />
+          <ExportCard name={acct.name} studioId={acct.id} />
         </>}
         {section === 'history' && !session?.platform && <HistoryCard isOwner={isOwner} />}
       </div></div>
@@ -441,16 +441,17 @@ function SupportCard({ studioId }: { studioId: string }) {
 }
 
 // ── Taking your data away ────────────────────────────────────────────────
-function ExportCard({ name }: { name?: string }) {
+function ExportCard({ name, studioId }: { name?: string; studioId: string }) {
   const { session } = useSession();
   const [state, setState] = React.useState<'idle' | 'working' | 'done' | Error>('idle');
+  const [check, setCheck] = React.useState<'working' | A.IntegrityProblem[] | Error | null>(null);
+  // One call (0075): every table the school has rows in, found by the
+  // database, so a table added later is never left out of the file.
   const run = async () => {
     setState('working');
     try {
-      const out: Record<string, unknown[]> = {};
-      for (const t of A.EXPORT_TABLES) out[t] = await readAs(session, `select * from ${t}`);
-      const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), school: name, tables: out }, null, 2)],
-        { type: 'application/json' });
+      const [row] = await readAs<{ data: unknown }>(session, A.SCHOOL_EXPORT, [studioId]);
+      const blob = new Blob([JSON.stringify(row?.data, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `${(name ?? 'barre').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-export-${new Date().toISOString().slice(0, 10)}.json`;
@@ -459,17 +460,48 @@ function ExportCard({ name }: { name?: string }) {
       setState('done');
     } catch (e) { setState(e as Error); }
   };
+  const runCheck = async () => {
+    setCheck('working');
+    try { setCheck(await readAs<A.IntegrityProblem>(session, A.INTEGRITY_CHECK, [studioId])); }
+    catch (e) { setCheck(e as Error); }
+  };
+  const problems = Array.isArray(check) ? check : null;
+  const errors = problems?.filter(p => p.severity === 'error') ?? [];
   return (
     <Card>
       <CardHeader title="Your data" subtitle="Everything your school holds in Swayvo, in one file" />
       <div className="flex flex-wrap items-center gap-3 pt-3">
         <p className="min-w-0 flex-1 text-[0.9062rem] text-ink-2">
-          Families, children, health and consent records, classes, registers, invoices, payments and messages — as JSON.
+          Families, children, health, consent and safeguarding records, classes, registers, invoices, payments and messages — as JSON.
           It contains personal data about children: store it securely.
         </p>
         <Button loading={state === 'working'} onClick={run}><Download className="size-4" aria-hidden /> Export everything</Button>
         {state === 'done' && <p role="status" className="w-full text-[0.8125rem] text-positive">Downloaded.</p>}
         {state instanceof Error && <div className="w-full"><ErrorState error={state} /></div>}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <p className="min-w-0 flex-1 text-[0.9062rem] text-ink-2">
+          Check that balances match invoices and payments, nothing points at a missing record, and no class holds more children than places.
+        </p>
+        <Button loading={check === 'working'} onClick={runCheck}><CheckCircle2 className="size-4" aria-hidden /> Check the data</Button>
+        {check instanceof Error && <div className="w-full"><ErrorState error={check} /></div>}
+        {problems && (
+          <div role="status" className="w-full text-[0.875rem]">
+            <p className={cn('font-semibold', errors.length ? 'text-critical' : 'text-positive')}>
+              {problems.length === 0 ? 'Everything adds up.'
+                : `${errors.length} problem${errors.length === 1 ? '' : 's'}, ${problems.length - errors.length} thing${problems.length - errors.length === 1 ? '' : 's'} to look at`}
+            </p>
+            {problems.length > 0 && (
+              <ul className="mt-2 divide-y divide-line text-ink-2">
+                {problems.slice(0, 20).map((p, n) => (
+                  <li key={n} className="py-1.5"><span className={cn('font-medium', p.severity === 'error' ? 'text-critical' : 'text-ink')}>
+                    {p.severity === 'error' ? 'Problem' : 'Check'}:</span> {p.detail}</li>
+                ))}
+              </ul>
+            )}
+            {problems.length > 20 && <p className="mt-1 text-ink-3">And {problems.length - 20} more.</p>}
+          </div>
+        )}
       </div>
     </Card>
   );

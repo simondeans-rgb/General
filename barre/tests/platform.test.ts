@@ -377,7 +377,8 @@ describe('the console and account screens’ queries', () => {
       expect(members.every((m: any) => m.email)).toBe(true);
       expect(members.some((m: any) => m.full_name === 'Elena Marsh')).toBe(false);
       await q(A.INVITATIONS); await q(A.FAMILIES); await q(A.STUDENTS); await q(A.GRANTS); await q(A.SUPPORT_VISITS);
-      for (const t of A.EXPORT_TABLES) await q(`select * from ${t}`);
+      const [{ data }] = await q(A.SCHOOL_EXPORT, [STUDIO_ID]);
+      expect(data.tables.student.every((s: any) => s.studio_id === STUDIO_ID)).toBe(true);
       expect((await q(`select * from student`)).every((s: any) => s.studio_id === STUDIO_ID)).toBe(true);
     });
   });

@@ -119,7 +119,7 @@ The steps, in order:
 | Events, costumes, tickets, helpers, chaperones | **Gap** | none | — | **Keep** | | Period |
 | Offline register queue (teacher's device) | Until synced | — | Connection returns | **Delete** from the device once sent | `localStorage` key `barre.pending-marks.v1`. Sign-out is blocked while marks are unsent | Device policy |
 | Support access grants and sessions | Grant lasts at most 7 days | 1–7 days | Granted | Expires. Rows **kept** | 0019 | Period for grant history |
-| Backups | **Not built** | — | — | — | Depends on hosting (R-002) | See §8 |
+| Backups | Recommended: PITR 14–35 days; nightly per-school exports 35 days, monthly 12 months | — | Backup taken | **Expire** | Per-school export, restore and integrity check built (0075); hosting not chosen (R-002) | See §8 |
 | Whole school after cancellation | 30 days | fixed | School status set to `cancelled` | **Delete** everything (super admin, `app.platform_purge_studio`, 0019) | See §10 | Notice period, and safeguarding handover |
 
 ---
@@ -215,7 +215,9 @@ The steps, in order:
 
 ## 8. Backups
 
-**Not built.** There is no hosting yet (R-002). The browser demo stores data only in the viewer's own browser.
+**Partly built.** Per-school export, restore and integrity check exist (0075); the schedule, retention and storage
+are recommended in `docs/operations/BACKUP-AND-RECOVERY.md` but depend on hosting (R-002). The browser demo stores
+data only in the viewer's own browser.
 
 **DECISION NEEDED,** with the hosting decision:
 - backup frequency, retention period (for example a rolling 30 or 35 days), encryption and location (UK or EEA);
