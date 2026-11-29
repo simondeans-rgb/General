@@ -163,3 +163,13 @@ export const HELPER_SLOTS = `select * from app.helper_slots($1)`;
 export const ADD_HELPER_SLOT = `insert into event_helper_slot (studio_id, event_id, role, starts_at, needed)
   select studio_id, id, btrim($2), $3::timestamptz, $4 from studio_event where id = $1 returning id`;
 export const REMOVE_HELPER_SLOT = `update event_helper_slot set deleted_at = now() where id = $1 returning id`;
+
+/* ── Round 6: event readiness (SW-023, migration 0081) ──────────────────── */
+export type Readiness = { student_id: string; student: string; class_name: string | null;
+  consent_ok: boolean; consent: string; fee: 'none' | 'unbilled' | 'unpaid' | 'part_paid' | 'paid';
+  costume: 'none' | 'missing' | 'set'; costume_detail: string | null;
+  rehearsals_held: number; rehearsals_attended: number; chaperone_ok: boolean; chaperone: string;
+  licence: 'not_needed' | 'unknown' | 'needed' | 'issued'; ready: boolean; missing: string[] };
+export const EVENT_READINESS = `select * from app.event_readiness($1)`;
+export type MyReadiness = Readiness & { event_id: string; event_title: string; starts_at: string };
+export const MY_EVENT_READINESS = `select * from app.my_event_readiness()`;

@@ -153,8 +153,13 @@ select c.id, c.subject, c.body, c.sent_at,
 export type Pref = { category: string; in_app: boolean; email: boolean };
 export const MY_PREFS = `select category, in_app, email from notification_preference where user_id = auth.uid()`;
 export const SET_PREF = `select app.set_notification_preference($1, $2, $3)`;
-export const MY_QUIET = `select to_char(quiet_from, 'HH24:MI') as quiet_from, to_char(quiet_to, 'HH24:MI') as quiet_to, email_digest from user_account where id = auth.uid()`;
+export const MY_QUIET = `select to_char(quiet_from, 'HH24:MI') as quiet_from, to_char(quiet_to, 'HH24:MI') as quiet_to, email_digest,
+       weekly_summary, weekly_summary_dow from user_account where id = auth.uid()`;
 export const SET_DIGEST = `select app.set_email_digest($1)`;
+/** A summary of the week ahead, on the day the person picks (SW-021, 0081). [on, 0 = Sunday … 6] */
+export const SET_WEEKLY = `select app.set_weekly_summary($1, $2)`;
+export type WeekLine = { section: string; ord: number; child: string | null; line: string };
+export const MY_WEEK_SUMMARY = `select * from app.my_week_summary()`;
 export const SET_QUIET = `select app.set_quiet_hours($1::time, $2::time)`;
 /** A guardian writing to the studio. Their family is the only one they can name. */
 export const SEND_TO_STUDIO = `
