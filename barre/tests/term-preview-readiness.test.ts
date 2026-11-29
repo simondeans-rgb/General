@@ -144,8 +144,11 @@ describe('event readiness (SW-023)', () => {
       expect((await q(E.EVENT_READINESS, [e2])).length).toBe(3);
 
       await as(svc, USERS.guardianA);
+      await svc(`insert into event_chaperone (studio_id, event_id, name, checked) values ($1, $2, 'Sarah Lee', true)`, [STUDIO_ID, e2]);
       const mine = await q(E.EVENT_READINESS, [e2]);
       expect(mine.map((r: any) => r.student_id).sort()).toEqual([KID.clara, KID.nia].sort());
+      // Whether a chaperone is arranged, never who.
+      expect(mine.map((r: any) => r.chaperone)).toEqual(['Arranged', 'Arranged']);
       const all = await q(E.MY_EVENT_READINESS);
       expect(all.filter((r: any) => r.event_id === e2).map((r: any) => r.student_id).sort()).toEqual([KID.clara, KID.nia].sort());
 

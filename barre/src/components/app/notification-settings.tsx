@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
 import { RecordSheet } from '@/components/app/record-sheet';
-import { ErrorState, Field, Input } from '@/components/ui';
+import { Button, ErrorState, Field, Input, Select } from '@/components/ui';
 import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
@@ -25,7 +25,11 @@ export function NotificationSettings({ onClose }: { onClose: () => void }) {
   const { session } = useSession();
   const qc = useQueryClient();
   const prefs = useRows<I.Pref>(['my-prefs'], I.MY_PREFS);
-  const quiet = useRows<{ quiet_from: string | null; quiet_to: string | null; email_digest: boolean }>(['my-quiet'], I.MY_QUIET);
+  const quiet = useRows<{ quiet_from: string | null; quiet_to: string | null; email_digest: boolean; weekly_summary: boolean; weekly_summary_dow: number }>(['my-quiet'], I.MY_QUIET);
+  const weekly = useMutation({
+    mutationFn: (v: { on: boolean; dow: number }) => runAs(session, q => q(I.SET_WEEKLY, [v.on, v.dow])),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['db'] }),
+  });
   const digest = useMutation({
     mutationFn: (on: boolean) => runAs(session, q => q(I.SET_DIGEST, [on])),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['db'] }),
@@ -79,6 +83,8 @@ export function NotificationSettings({ onClose }: { onClose: () => void }) {
         <span className="font-semibold">One email a day instead
           <span className="block text-[0.8125rem] font-normal text-ink-3">A summary at 5pm of anything you haven’t seen. Urgent notices — a class cancelled today, a safety alert — still come straight away.</span></span>
       </label>
+      {session?.role === 'guardian' && <WeeklySummary on={!!q0?.weekly_summary} dow={q0?.weekly_summary_dow ?? 0}
+        onChange={(on, dow) => weekly.mutate({ on, dow })} error={weekly.error} />}
       <PushToggle />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Quiet from" htmlFor="qh-f"><Input id="qh-f" type="time" value={qFrom} onChange={e => setFrom(e.target.value)} /></Field>
@@ -86,5 +92,43 @@ export function NotificationSettings({ onClose }: { onClose: () => void }) {
       </div>
       <p className="text-[0.8125rem] text-ink-3">During quiet hours, emails and phone alerts wait until the morning. Leave both empty for none.</p>
     </RecordSheet>
+  );
+}
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * The week ahead in one email (SW-021): classes, shows and rehearsals,
+ * deadlines and money due, across every child, on the day the family picks.
+ * The same lines can be seen here first.
+ */
+function WeeklySummary({ on, dow, onChange, error }: { on: boolean; dow: number; onChange: (on: boolean, dow: number) => void; error: unknown }) {
+  const [peek, setPeek] = React.useState(false);
+  const lines = useRows<I.WeekLine>(['my-week-summary'], I.MY_WEEK_SUMMARY, [], { enabled: peek });
+  const sections = [...new Set((lines.data ?? []).map(l => l.section))];
+  return (
+    <div className="space-y-2">
+      <label className="flex items-start gap-2.5 text-sm">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" checked={on}
+          onChange={e => onChange(e.target.checked, dow)} />
+        <span className="font-semibold">A summary of the week ahead
+          <span className="block text-[0.8125rem] font-normal text-ink-3">One email at 5pm on the day you choose: each child’s classes, shows and rehearsals, what to reply to, and what is due to pay.</span></span>
+      </label>
+      {on && (
+        <Field label="Send it on" htmlFor="ws-day">
+          <Select id="ws-day" value={String(dow)} onChange={e => onChange(true, Number(e.target.value))} className="w-auto">
+            {DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </Select>
+        </Field>
+      )}
+      {error != null && <ErrorState error={error} />}
+      <Button size="sm" variant="ghost" className="-ml-2" onClick={() => setPeek(v => !v)}>{peek ? 'Hide this week’s summary' : 'See this week’s summary'}</Button>
+      {peek && lines.data && (lines.data.length === 0
+        ? <p className="text-[0.8125rem] text-ink-3">Nothing on in the next seven days.</p>
+        : <div className="space-y-2 text-[0.8438rem]">{sections.map(sec => (
+            <div key={sec}><p className="font-semibold">{sec}</p>
+              <ul className="list-disc pl-5 text-ink-2">{lines.data!.filter(l => l.section === sec).map((l, i) => <li key={i}>{l.child ? `${l.child}: ` : ''}{l.line}</li>)}</ul></div>
+          ))}</div>)}
+    </div>
   );
 }

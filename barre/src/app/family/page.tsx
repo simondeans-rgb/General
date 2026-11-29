@@ -21,6 +21,7 @@ import { useDueReminders } from '@/components/app/family-money';
 import { useFamilyVoice } from '@/components/app/adult-self';
 import { ComingUpStrip, ReportAbsence, useClashes, clashTitle, clashDetail } from '@/components/app/family-home';
 import { InstallGuide } from '@/components/app/install-guide';
+import { FamilyToDo, UpcomingCostsLine } from '@/components/app/family-actions';
 
 type Child = { id: string; first_name: string; last_name: string; date_of_birth: string; class_names: string | null; is_me?: boolean };
 type Invoice = { id: string; number: string; status: string; issued_on: string; due_on: string; total_minor: number; paid_minor: number };
@@ -99,7 +100,7 @@ export default function FamilyHome() {
   const loading = schedule.isLoading || children.isLoading;
   // Changes and money first; new notices fill what room is left, so the week stays near the top.
   // Cancellations and clashes are never folded away.
-  const newShown = Math.min(2, Math.max(1, 4 - cancelNotices.length - changeNotices.length - (owes ? 1 : 0)));
+  const newShown = Math.min(2, Math.max(1, 4 - cancelNotices.length - changeNotices.length));
   const people = (children.data ?? []).map(c => ({ id: c.id, first_name: c.first_name, is_me: c.is_me }));
 
   return (
@@ -107,7 +108,7 @@ export default function FamilyHome() {
       <div className="mx-auto grid max-w-[1080px] gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <div className="min-w-0 space-y-10">
           {/* Notices: changes and dates nobody should miss. */}
-          {(cancelNotices.length > 0 || clashList.length > 0 || changeNotices.length > 0 || owes || fresh.length > 0 || pendingLogins > 0) && (
+          {(cancelNotices.length > 0 || clashList.length > 0 || changeNotices.length > 0 || fresh.length > 0 || pendingLogins > 0) && (
             <section aria-labelledby="notices-h">
               <SectionHead id="notices-h" title="Notices" />
               <ul className="on-count divide-y divide-line">
@@ -142,17 +143,6 @@ export default function FamilyHome() {
                     </Link>
                   </li>
                 ))}
-                {owes && (
-                  <li className="py-3.5">
-                    <Link href="/family/payments" className="block rounded-[var(--radius-sm)] hover:bg-surface-2/60">
-                      <Notice tone="caution" word={due ? `Due ${dueWord(due)}` : 'Due'}
-                        title={`${money(balance.data!.balance_minor)} to pay`}
-                        detail={balance.data!.failed > 0
-                          ? 'A card payment did not go through.'
-                          : `${unpaid.length || balance.data!.unpaid} invoice${(unpaid.length || balance.data!.unpaid) === 1 ? '' : 's'}${unpaid[0] ? ` · ${unpaid.map(i => i.number).join(', ')}` : ''}`} />
-                    </Link>
-                  </li>
-                )}
                 {fresh.slice(0, newShown).map(n => (
                   <li key={n.id} className="py-3.5">
                     <Link href="/family/messages" className="block rounded-[var(--radius-sm)] hover:bg-surface-2/60">
@@ -169,6 +159,9 @@ export default function FamilyHome() {
               )}
             </section>
           )}
+
+          {/* Everything to do, across children, in one list (SW-012). Payments due are here, with what each is for. */}
+          <FamilyToDo nameOf={voice.name} solo={voice.solo} />
 
           {/* One tap to the things parents do most from here (U7). */}
           {people.length > 0 && (
@@ -246,6 +239,7 @@ export default function FamilyHome() {
             ) : (
               <p className="py-3 text-[0.9375rem] text-ink-2"><span className="font-semibold text-positive">Paid.</span> Nothing is due.</p>
             ))}
+            <UpcomingCostsLine />
           </section>
 
           {/* The latest word from a teacher. */}

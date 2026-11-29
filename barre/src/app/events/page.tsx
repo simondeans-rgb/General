@@ -20,6 +20,7 @@ import { ProgrammeButton, RehearsalRegisterButton, TicketSection } from '@/compo
 import { ConsentSnapshotButton } from '@/components/app/consent-snapshot';
 import { BillOnEntry, ExamEventPanel, ExamsCard } from '@/components/app/exams';
 import { CostumePlan, LicenceTracker, RunningOrder } from '@/components/app/production';
+import { EventReadiness } from '@/components/app/event-readiness';
 import { dateLong, money, time } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
@@ -169,13 +170,13 @@ function EventSheet({ row, kind, onClose, onCreated }: { row: E.OfficeEvent | nu
 }
 
 /** The event panel in tabs, so a big show is not one long scroll (round 2, U13). */
-type EventTab = 'details' | 'participants' | 'rehearsals' | 'costumes' | 'tickets' | 'helpers';
+type EventTab = 'details' | 'participants' | 'readiness' | 'rehearsals' | 'costumes' | 'tickets' | 'helpers';
 
 function EventDetail({ e, onEdit, onClose }: { e: E.OfficeEvent; onEdit: () => void; onClose: () => void }) {
   const [tab, setTab] = React.useState<EventTab>('details');
   React.useEffect(() => setTab('details'), [e.id]);
   const hasTickets = e.kind === 'show' || e.kind === 'competition';
-  const tabs: [EventTab, string][] = [['details', 'Details'], ['participants', 'Participants'], ['rehearsals', 'Rehearsals'],
+  const tabs: [EventTab, string][] = [['details', 'Details'], ['participants', 'Participants'], ['readiness', 'Ready?'], ['rehearsals', 'Rehearsals'],
     ['costumes', 'Costumes'], ...(hasTickets ? [['tickets', 'Tickets'] as [EventTab, string]] : []), ['helpers', 'Helpers']];
   const people = useRows<E.Participant>(['event-people', e.id], E.PARTICIPANTS, [e.id]);
   const classes = useRows<{ id: string; name: string }>(['class-options'], C.CLASS_OPTIONS);
@@ -235,6 +236,9 @@ function EventDetail({ e, onEdit, onClose }: { e: E.OfficeEvent; onEdit: () => v
       </DetailSection>
       )}
       </>}
+
+      {/* Who is ready, dancer by dancer (SW-023). */}
+      {tab === 'readiness' && <EventReadiness eventId={e.id} />}
 
       {tab === 'details' && <>
       {e.kind !== 'exam' && <RunningOrder event={e} />}

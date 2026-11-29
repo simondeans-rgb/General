@@ -251,6 +251,8 @@ begin
            || ' · Video ' || case when y.video_d then 'disputed' when y.video then 'yes' when y.video is false then 'no' else 'not answered' end,
          y.fee, y.cos, y.cos_detail, y.held, y.came, y.ch_ok,
          case when not y.needs_ch then 'Not needed'
+              -- A family is told whether one is arranged, not who.
+              when mine then case when y.ch_ok then 'Arranged' else 'Not arranged yet' end
               when y.slot_names is not null then y.slot_names
               when y.slot_ok is not null then 'Chaperone place not filled'
               when y.checked_names is not null then y.checked_names
