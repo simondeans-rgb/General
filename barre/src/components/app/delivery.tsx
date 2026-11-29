@@ -75,7 +75,8 @@ export function DeliveryProblems() {
   const [done, setDone] = React.useState<string | null>(null);
   return (
     <section>
-      <SectionHead title="Delivery problems" meta="Emails and texts that did not arrive in the last 7 days" />
+      <SectionHead title="Delivery problems" meta="Last 7 days" />
+      <p className="pt-2 text-[0.8125rem] text-ink-3">Emails and texts that did not arrive, with what to do about each.</p>
       {done && <StatusLine className="pt-3" title={done} />}
       {rows.isLoading && <div className="space-y-2 pt-3">{[0, 1].map(i => <Skeleton key={i} className="h-16" />)}</div>}
       {rows.error && <ErrorState error={rows.error} onRetry={() => rows.refetch()} />}
