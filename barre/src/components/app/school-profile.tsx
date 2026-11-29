@@ -18,7 +18,8 @@ export { OFFERS, SIZES, setAdvancedShown, useSimpleMode };
  * Nothing is deleted or switched off: the settings keep working.
  */
 export function Advanced({ children, what }: { children: React.ReactNode; what: string }) {
-  const { hide, simple, revealed } = useSimpleMode();
+  const { hide, simple, revealed, settled } = useSimpleMode();
+  if (!settled) return null;
   if (!hide) return <>{children}{simple && revealed && <AdvancedFooter />}</>;
   return (
     <section aria-label="Advanced settings" className="border-t border-line pt-4">

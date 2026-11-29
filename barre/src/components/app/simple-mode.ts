@@ -47,6 +47,8 @@ export function useSimpleMode() {
   const offers = p?.school_offers ?? [];
   return {
     loaded: q.isSuccess, profile: p, simple, revealed,
+    /** False while an office person's profile is still loading, so advanced tools do not flash up first. */
+    settled: !office || !!session?.platform || q.isSuccess || q.isError,
     hide: simple && !revealed,
     /** Exams, shows or competitions: when simpler mode is on and the school does none, Events can wait. */
     offers: (o: Offer) => !simple || revealed || offers.includes(o),

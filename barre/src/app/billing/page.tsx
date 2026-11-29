@@ -80,7 +80,8 @@ function Billing() {
   const [creating, setCreating] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   // Billing runs and discount rules wait behind "Show advanced settings" in simpler mode (SW-028).
-  const { hide: simple } = useSimpleMode();
+  const sm = useSimpleMode();
+  const simple = sm.hide || !sm.settled;
   const [reminding, setReminding] = React.useState(false);
   // Schools with more than one location can narrow every list to one (UR-33).
   const atLoc = React.useMemo(() => (invoices.data ?? []).filter(i => !loc.current || (i.locations ?? []).includes(loc.current)),

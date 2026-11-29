@@ -171,7 +171,9 @@ function Register() {
         {why === 'not_yours' && <EmptyState title="This isn’t one of your classes"
           body="A register opens for the class’s own teachers and the office. If you are covering it, the office can add you." action={back} />}
         {why === 'cover_later' && <EmptyState title={`You are covering ${m?.name ?? 'this class'}${m ? ` on ${dateLong(m.starts_at)}` : ''}`}
-          body="The register, the children’s safety notes and the handover open on the day of the class." action={back} />}
+          body="The register and the children’s safety notes open on the day of the class. The handover from the usual teacher is below." action={back} />}
+        {/* The handover can be read ahead, to plan the class (SW-026). */}
+        {why === 'cover_later' && sessionId && <div className="mt-8"><HandoverCard sessionId={sessionId} /></div>}
       </div>
     </Shell>;
   }
