@@ -25,7 +25,11 @@ export function NotificationSettings({ onClose }: { onClose: () => void }) {
   const { session } = useSession();
   const qc = useQueryClient();
   const prefs = useRows<I.Pref>(['my-prefs'], I.MY_PREFS);
-  const quiet = useRows<{ quiet_from: string | null; quiet_to: string | null; email_digest: boolean }>(['my-quiet'], I.MY_QUIET);
+  const quiet = useRows<{ quiet_from: string | null; quiet_to: string | null; email_digest: boolean; sms_urgent: boolean }>(['my-quiet'], I.MY_QUIET);
+  const sms = useMutation({
+    mutationFn: (on: boolean) => runAs(session, q => q(I.SET_SMS_URGENT, [on])),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['db'] }),
+  });
   const digest = useMutation({
     mutationFn: (on: boolean) => runAs(session, q => q(I.SET_DIGEST, [on])),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['db'] }),
@@ -48,7 +52,7 @@ export function NotificationSettings({ onClose }: { onClose: () => void }) {
   return (
     <RecordSheet title="Notification settings" onClose={onClose} onSave={() => saveQuiet.mutate()} saving={saveQuiet.isPending}
       error={saveQuiet.error} saveLabel="Done" canSave={!qFrom === !qTo}>
-      {set.error != null && <ErrorState error={set.error} />}
+      {(set.error ?? sms.error) != null && <ErrorState error={set.error ?? sms.error} />}
       <table className="w-full text-sm">
         <thead className="border-b-2 border-ink"><tr className="text-left"><th scope="col" className="label pb-2 font-semibold">Tell me about</th>
           <th scope="col" className="label w-20 pb-2 text-center font-semibold">In app</th><th scope="col" className="label w-16 pb-2 text-center font-semibold">Email</th></tr></thead>
@@ -72,12 +76,19 @@ export function NotificationSettings({ onClose }: { onClose: () => void }) {
           })}
         </tbody>
       </table>
-      <p className="text-[0.8125rem] text-ink-3">Class changes and safety notices always reach you. Email starts once the school connects an email service.</p>
+      <p className="text-[0.8125rem] text-ink-3">Class changes and safety notices always reach you. Urgent ones (a class cancelled or moved today or tomorrow, an emergency) come straight away, even in quiet hours. Things the school marks “for the summary” wait for the daily email. Email starts once the school connects an email service.</p>
+      <p className="text-[0.8125rem] text-ink-3">Emails and alerts about health, safety, consent or money never include the detail: they say there is something new and link to it here.</p>
       <label className="flex items-start gap-2.5 text-sm">
         <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" checked={!!q0?.email_digest}
           onChange={e => digest.mutate(e.target.checked)} />
         <span className="font-semibold">One email a day instead
           <span className="block text-[0.8125rem] font-normal text-ink-3">A summary at 5pm of anything you haven’t seen. Urgent notices — a class cancelled today, a safety alert — still come straight away.</span></span>
+      </label>
+      <label className="flex items-start gap-2.5 text-sm">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" checked={!!q0?.sms_urgent}
+          onChange={e => sms.mutate(e.target.checked)} />
+        <span className="font-semibold">Text me about urgent changes
+          <span className="block text-[0.8125rem] font-normal text-ink-3">Only urgent notices, to the mobile number the school has for you. Texts start once the school connects a text service.</span></span>
       </label>
       <PushToggle />
       <div className="grid grid-cols-2 gap-3">

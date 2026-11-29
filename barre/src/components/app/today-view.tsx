@@ -10,6 +10,7 @@ import * as Q from '@/lib/repos/dashboard';
 import { CHECK_GAPS_TODAY, SAFEGUARDING_TODAY, type CheckGap } from '@/lib/repos/safeguarding';
 import { SUMMARY, PAYMENT_EXCEPTIONS, type BillingSummary, type PaymentException } from '@/lib/repos/billing';
 import { liveExceptions, exceptionsSummary } from './payment-exceptions';
+import { ATTENTION_DELIVERY } from '@/lib/repos/inbox';
 import { money, time, dayRange, dateLong, relativeDay, dayDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { groupAttention } from '@/lib/office-words';
@@ -133,6 +134,8 @@ function NeedsAttention() {
   const lapsed = useRows<{ id: string; first_name: string; last_name: string; class_name: string }>(['att-lapsed'], Q.ATTENTION_LAPSED);
   const reqs = useRow<{ open_requests: number; pending_entries: number; medical_updates: number }>(['att-requests'], Q.ATTENTION_REQUESTS);
   const msgs = useRow<{ awaiting: number; names: string | null }>(['att-messages'], Q.ATTENTION_MESSAGES);
+  // Emails and texts that did not arrive in the last 7 days (SW-004).
+  const undelivered = useRow<{ n: number; names: string | null }>(['att-delivery'], ATTENTION_DELIVERY);
   const follow = useRows<Q.FollowUp>(['att-follow-ups'], Q.ATTENTION_FOLLOW_UPS);
   // Staff checks missing or running out (UR-41): shown to the owner and the safeguarding lead only.
   const checks = useRows<CheckGap>(['att-checks'], CHECK_GAPS_TODAY);
@@ -142,7 +145,7 @@ function NeedsAttention() {
   // Safeguarding setup (F1, N-06): until a lead is named, and anything to review.
   const sg = useRow<{ no_lead: boolean; media_links: number; holds_due: number }>(['att-safeguarding'], SAFEGUARDING_TODAY);
   const [all, setAll] = React.useState(false);
-  const loading = sg.isLoading || regs.isLoading || tfb.isLoading || xfees.isLoading || checks.isLoading || exc.isLoading || cap.isLoading || trials.isLoading || lapsed.isLoading || reqs.isLoading || msgs.isLoading || follow.isLoading;
+  const loading = undelivered.isLoading || sg.isLoading || regs.isLoading || tfb.isLoading || xfees.isLoading || checks.isLoading || exc.isLoading || cap.isLoading || trials.isLoading || lapsed.isLoading || reqs.isLoading || msgs.isLoading || follow.isLoading;
   const names = (list: string[], max = 3) => list.slice(0, max).join(', ') + (list.length > max ? '…' : '');
 
   const items: Item[] = [];
@@ -185,6 +188,10 @@ function NeedsAttention() {
   const soon = (follow.data ?? []).filter(f => !f.due_now);
   if (due.length) items.push({ key: 'follow-now', n: due.length, when: 'today', href: '/enrolment', action: 'Follow up',
     headline: `Enquir${due.length === 1 ? 'y' : 'ies'} to follow up`, detail: names(due.map(f => f.child_name ?? f.contact_name)) });
+  if (undelivered.data && undelivered.data.n > 0) items.push({ key: 'delivery', n: undelivered.data.n, when: 'today', urgent: true,
+    href: '/inbox?tab=delivery', action: 'Fix',
+    headline: `${undelivered.data.n === 1 ? 'Email or text' : 'Emails or texts'} not delivered`,
+    detail: `${names((undelivered.data.names ?? '').split(', ').filter(Boolean))} · correct the address, resend or ring them` });
   if (msgs.data && msgs.data.awaiting > 0) items.push({ key: 'msg', n: msgs.data.awaiting, when: 'today', href: '/inbox', action: 'Reply',
     headline: `Famil${msgs.data.awaiting === 1 ? 'y' : 'ies'} waiting for a reply`, detail: (msgs.data.names ?? '') + (msgs.data.awaiting > 3 ? '…' : '') });
   if (r && (r.open_requests > 0 || r.pending_entries > 0)) items.push({ key: 'req', n: r.open_requests + r.pending_entries, when: 'today', href: '/requests', action: 'Open',
