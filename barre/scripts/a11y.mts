@@ -19,10 +19,13 @@ const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 
 const ROUTES: [number | null, string, string, string[], string?][] = [
-  [null, '', '', ['/', '/welcome', '/join?school=northstar']],
+  [null, '', '', ['/', '/welcome', '/join?school=northstar', '/start']],
   [1, 'owner', 'Freya', ['/today', '/schedule', '/classes', '/events', '/people', '/enrolment', '/inbox', '/requests', '/billing',
                          '/reports', '/studio', '/safeguarding', '/account', '/onboarding']],
   [2, 'teacher', 'Marcus', ['/teach', '/teach/students', '/teach/messages', '/teach/material', '/teach/reports']],
+  [5, 'admin', 'Nadia', ['/today', '/people', '/billing', '/studio#money']],
+  [40, 'student', 'Amir', ['/learn', '/learn/timetable', '/learn/library', '/learn/feedback', '/learn/events']],
+  [190, 'platform', 'Jordan Ellis', ['/platform', '/platform/plans', '/platform/pilot']],
   [11, 'guardian', 'Hannah', ['/family', '/family/schedule', '/family/messages', '/family/payments', '/family/children', '/family/events']],
   // The dark Urban style, through a teacher who also teaches at Kestrel.
   [3, 'teacher', 'Priya', ['/teach', '/teach/students', '/teach/messages'], OTHER_STUDIOS.kestrel],

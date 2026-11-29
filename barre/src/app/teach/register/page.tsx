@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MedicalBrief, medicalLine } from '@/components/app/medical-brief';
+import { HandoverCard } from '@/components/app/handover';
 import { LastFeedback } from '@/components/app/last-feedback';
 import { TrialFeedbackBox } from '@/components/app/trial-feedback';
 import { mergeView, restTargets } from '@/lib/offline/attendance-queue';
@@ -58,11 +59,11 @@ function Register() {
 
   const rows = useRows<T.RegisterEntry>(['register', sessionId ?? ''], T.REGISTER, [sessionId],
     { enabled: !!sessionId });
-  const meta = useRows<T.TeachSession & { notes: string | null; handover_note: string | null }>(['session-meta', sessionId ?? ''],
+  const meta = useRows<T.TeachSession & { notes: string | null }>(['session-meta', sessionId ?? ''],
     `select cs.id, cs.class_id, c.name, cs.starts_at, cs.ends_at, cs.status,
             ds.name as style, ds.colour, r.name as room, l.name as location,
             app.class_enrolled_count(c.id) as enrolled, c.capacity, 0 as trials, 0 as marked,
-            cs.register_closed_at, cs.notes, cs.handover_note
+            cs.register_closed_at, cs.notes
        from class_session cs join class c on c.id = cs.class_id
        left join dance_style ds on ds.id = c.dance_style_id
        left join room r on r.id = c.room_id
@@ -170,7 +171,9 @@ function Register() {
         {why === 'not_yours' && <EmptyState title="This isn’t one of your classes"
           body="A register opens for the class’s own teachers and the office. If you are covering it, the office can add you." action={back} />}
         {why === 'cover_later' && <EmptyState title={`You are covering ${m?.name ?? 'this class'}${m ? ` on ${dateLong(m.starts_at)}` : ''}`}
-          body="The register, the children’s safety notes and the handover open on the day of the class." action={back} />}
+          body="The register and the children’s safety notes open on the day of the class. The handover from the usual teacher is below." action={back} />}
+        {/* The handover can be read ahead, to plan the class (SW-026). */}
+        {why === 'cover_later' && sessionId && <div className="mt-8"><HandoverCard sessionId={sessionId} /></div>}
       </div>
     </Shell>;
   }
@@ -269,12 +272,8 @@ function Register() {
         )}
         {amend.isError && <ErrorState error={amend.error} />}
 
-        {m?.handover_note && (
-          <section aria-labelledby="handover-h">
-            <div className="border-b-2 border-ink pb-2"><h2 id="handover-h" className="section-title">Handover</h2></div>
-            <p className="whitespace-pre-line pt-3 text-[0.9375rem]">{m.handover_note}</p>
-          </section>
-        )}
+        {/* The usual teacher's notes for cover, and the cover teacher's note back (SW-026). */}
+        {sessionId && <HandoverCard sessionId={sessionId} />}
 
         {/* Progress in words and beats, and the one action that moves the register on. */}
         {list.length > 0 && (!big || closed) && <section aria-label="Progress" className="space-y-4">

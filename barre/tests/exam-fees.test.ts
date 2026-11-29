@@ -186,6 +186,7 @@ describe('the scheduled tick runs round 6’s jobs (0085)', () => {
       expect(r).toHaveProperty('feedback_reminders');
       expect(r).toHaveProperty('actions');
       expect(r).toHaveProperty('exam_fee_reminders');
+      expect(r).toHaveProperty('setup');
     });
   });
 });

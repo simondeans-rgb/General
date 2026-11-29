@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { useRows } from '@/lib/query';
 import { LocationSelect } from '@/components/ui';
+import { useSimpleMode } from './school-profile';
 
 // Someone limited to some locations (UR-33) chooses among theirs only.
 const LOCATIONS = `select id, name from location where deleted_at is null
@@ -20,7 +21,9 @@ export function useLocationFilter() {
   const [name, setName] = React.useState('');
   React.useEffect(() => { try { setName(localStorage.getItem(KEY) ?? ''); } catch { /* storage unavailable */ } }, []);
   const list = locations.data ?? [];
-  const multi = list.length > 1;
+  // Simpler mode keeps the choice of site out of the way (SW-028): every list shows everything.
+  const { hide } = useSimpleMode();
+  const multi = list.length > 1 && !hide;
   const current = multi && list.some(l => l.name === name) ? name : '';
   const choose = (v: string) => { setName(v); try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch { /* ignore */ } };
   const keep = React.useCallback((loc: string | null | undefined) => !current || loc === current, [current]);

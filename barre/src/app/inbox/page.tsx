@@ -9,6 +9,7 @@ import { Shell } from '@/components/app/shell';
 import { RecordSheet } from '@/components/app/record-sheet';
 import { Automations } from '@/components/app/automations';
 import { DeliveryProblems, MessageDelivery, PRIORITY_HELP, PRIORITY_OPTIONS } from '@/components/app/delivery';
+import { Advanced, useSimpleMode } from '@/components/app/school-profile';
 import { removeWithUndo, useRemoving } from '@/components/app/undo';
 import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
@@ -44,6 +45,9 @@ function Inbox() {
   const threads = useRows<I.Thread>(['threads'], I.THREADS);
   const requests = useRows<{ id: string }>(['pending-requests'], H.PENDING_REQUESTS);
   const unread = threads.data?.reduce((n, t) => n + t.unread, 0) ?? 0;
+  // Automations wait behind "Show advanced settings" in simpler mode (SW-028).
+  const { hide } = useSimpleMode();
+  const shown: Tab = hide && tab === 'automations' ? 'families' : tab;
 
   return (
     <Shell title="Inbox" allow={['owner', 'admin']}
@@ -64,21 +68,22 @@ function Inbox() {
           </Link>
         )}
 
-        <ViewTabs label="Inbox sections" value={tab} onChange={setTab} className={cn('mb-5 border-b border-line', family && tab === 'families' && 'hidden lg:flex')}
+        <ViewTabs label="Inbox sections" value={shown} onChange={setTab} className={cn('mb-5 border-b border-line', family && shown === 'families' && 'hidden lg:flex')}
           options={[['families', unread > 0 ? `Families · ${unread}` : 'Families'], ['broadcasts', 'Groups'],
-            ['delivery', problems > 0 ? `Delivery · ${problems}` : 'Delivery'], ['templates', 'Templates'], ['automations', 'Automations']]} />
+            ['delivery', problems > 0 ? `Delivery · ${problems}` : 'Delivery'], ['templates', 'Templates'], ...(hide ? [] : [['automations', 'Automations'] as [Tab, string]])]} />
 
-        <div className={cn(tab === 'families' && 'lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8')}>
+        <div className={cn(shown === 'families' && 'lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8')}>
           {/* On a phone the list and the conversation are separate screens. */}
-          <div className={cn('min-w-0', family && tab === 'families' && 'hidden lg:block', tab !== 'families' && 'max-w-3xl')}>
-            {tab === 'families' && <ThreadList threads={threads} selected={family} onSelect={select} />}
-            {tab === 'broadcasts' && <BroadcastList />}
-            {tab === 'delivery' && <DeliveryProblems />}
-            {tab === 'templates' && <TemplateList />}
-            {tab === 'automations' && <Automations />}
+          <div className={cn('min-w-0', family && shown === 'families' && 'hidden lg:block', shown !== 'families' && 'max-w-3xl')}>
+            {shown === 'families' && <ThreadList threads={threads} selected={family} onSelect={select} />}
+            {shown === 'broadcasts' && <BroadcastList />}
+            {shown === 'delivery' && <DeliveryProblems />}
+            {shown === 'templates' && <TemplateList />}
+            {shown === 'automations' && <Automations />}
+            {hide && (shown === 'templates' || shown === 'broadcasts') && <div className="mt-10"><Advanced what="automations, the messages that send themselves">{null}</Advanced></div>}
           </div>
 
-          {tab === 'families' && (
+          {shown === 'families' && (
             <div className={cn('min-w-0', !family && 'hidden lg:block')}>
               {family
                 ? <Conversation familyId={family} onBack={() => select(null)} />

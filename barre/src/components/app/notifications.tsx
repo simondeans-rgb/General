@@ -21,7 +21,7 @@ const KIND: Record<string, string> = {
   message: 'Message', payment_failed: 'Payment failed', new_enquiry: 'Enquiry', new_trial: 'Trial',
   new_enrolment: 'Enrolment', waitlist: 'Waiting list', waitlist_offer: 'Place offered',
   medical_updated: 'Medical update', request: 'Request', request_answered: 'Answered', teacher_changed: 'Teacher change',
-  schedule_change: 'Class change', cover_assigned: 'Cover', contact_updated: 'Contact details', message_reminder: 'Reminder', safeguarding: 'Safeguarding', staff_check_due: 'Check due', milestone: 'Milestone', feedback_published: 'Feedback', report_shared: 'Report', absence_reported: 'Absence', makeup_offer: 'Make-up', register_overdue: 'Register', trial_feedback: 'Trial', exam_fee_unpaid: 'Exam fee', feedback_due: 'Feedback', trial_follow_up: 'Trial follow-up',
+  schedule_change: 'Class change', cover_assigned: 'Cover', handover_note: 'Handover', handover_reply: 'Handover', contact_updated: 'Contact details', message_reminder: 'Reminder', safeguarding: 'Safeguarding', staff_check_due: 'Check due', milestone: 'Milestone', feedback_published: 'Feedback', report_shared: 'Report', absence_reported: 'Absence', makeup_offer: 'Make-up', register_overdue: 'Register', trial_feedback: 'Trial', exam_fee_unpaid: 'Exam fee', feedback_due: 'Feedback', trial_follow_up: 'Trial follow-up',
   invoice_issued: 'Invoice', payment_received: 'Payment', event_invite: 'Event',
   consent: 'Consent', consent_request: 'Consent', student_login: 'Login', retention_due: 'Records', retention_applied: 'Records',
 };

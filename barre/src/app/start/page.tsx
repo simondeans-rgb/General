@@ -6,7 +6,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { readAs, runAs } from '@/lib/db/client';
 import { SwayvoLogo } from '@/components/app/swayvo';
 import { useSchoolTheme } from '@/components/app/brand';
-import { Button, ErrorState, Field, Input, Notice, Skeleton } from '@/components/ui';
+import { Button, Choice, ErrorState, Field, Input, Notice, Skeleton } from '@/components/ui';
+import { SIZES, OFFERS, type SchoolSize, type Offer } from '@/components/app/simple-mode';
 import { money, dateShort } from '@/lib/format';
 
 type Plan = { code: string; name: string; price_minor: number; max_students: number | null;
@@ -28,9 +29,12 @@ export default function StartPage() {
   const [school, setSchool] = React.useState('');
   const [name, setName] = React.useState('');
   const [email, setEmail] = React.useState('');
+  // What kind of school (SW-013): small and growing schools start in simpler mode.
+  const [size, setSize] = React.useState<SchoolSize | null>(null);
+  const [offers, setOffers] = React.useState<Offer[]>([]);
   const start = useMutation({
-    mutationFn: async () => (await runAs(null, q => q<Started>(`select * from app.start_school($1, $2, $3)`,
-      [school.trim(), name.trim(), email.trim()])))[0]!,
+    mutationFn: async () => (await runAs(null, q => q<Started>(`select * from app.start_school_profile($1, $2, $3, $4, $5::text[])`,
+      [school.trim(), name.trim(), email.trim(), size, offers])))[0]!,
   });
   const trial = plans.data?.find(p => p.is_trial);
   const paid = (plans.data ?? []).filter(p => !p.is_trial);
@@ -92,6 +96,15 @@ export default function StartPage() {
                 <Field label="Your email" htmlFor="st-email" required>
                   <Input id="st-email" type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={254} autoComplete="email" />
                 </Field>
+                <div>
+                  <p className="mb-2 text-[0.875rem] font-semibold">How big is your school?</p>
+                  <Choice label="How big is your school" layout="stack" value={size} onChange={setSize} options={SIZES} />
+                  <p className="mt-1.5 text-[0.8125rem] text-ink-3">Small and growing schools start with the simpler settings. You can change this later.</p>
+                </div>
+                <div>
+                  <p className="mb-2 text-[0.875rem] font-semibold">Do you also do any of these? <span className="font-normal text-ink-3">(optional)</span></p>
+                  <Choice label="Do you also do any of these" multiple value={offers} onChange={setOffers} options={OFFERS} />
+                </div>
                 {start.error && <ErrorState error={start.error} />}
                 <Button type="submit" variant="primary" size="lg" className="w-full" loading={start.isPending} disabled={!valid}>
                   Start my school

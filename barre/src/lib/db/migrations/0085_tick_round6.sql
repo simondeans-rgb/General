@@ -3,14 +3,14 @@
 -- ----------------------------------------------------------------------------
 -- As in 0072, plus: feedback reminders at each class's tracking pace
 -- (app.tick_develop, 0078), and trial follow-ups and weekly family summaries
--- (app.tick_actions, 0080/0081). Each school's jobs are isolated so one
+-- (app.tick_actions, 0080/0081), and setup milestones (app.tick_setup, 0082). Each school's jobs are isolated so one
 -- failing never stops the rest.
 -- ============================================================================
 
 create or replace function app.tick() returns jsonb
   language plpgsql security definer set search_path = public, app, pg_temp as $$
 declare s record; auto int := 0; released int := 0; checks int := 0; holds int; digests int;
-        due int := 0; offers int := 0; n int; moves int := 0; ret int := 0; regs int := 0; exams int := 0; fb int := 0; acts int := 0;
+        due int := 0; offers int := 0; n int; moves int := 0; ret int := 0; regs int := 0; exams int := 0; fb int := 0; acts int := 0; setup int := 0;
 begin
   holds := app.expire_held_drop_ins();
   for s in select id from studio where deleted_at is null and app.studio_writable(id) loop
@@ -55,12 +55,17 @@ begin
       acts := acts + coalesce(app.tick_actions(s.id), 0);
     exception when others then null;
     end;
+    -- Setup milestones for the getting-started checklist (0082).
+    begin
+      setup := setup + coalesce(app.tick_setup(s.id), 0);
+    exception when others then null;
+    end;
   end loop;
   digests := app.send_digests();
   return jsonb_build_object('automations', auto, 'released', released, 'staff_checks', checks,
                             'holds_lapsed', holds, 'digests', digests, 'invoices_due', due,
                             'offers_expired', offers, 'moves', moves, 'retention', ret,
-                            'register_reminders', regs, 'exam_fee_reminders', exams, 'feedback_reminders', fb, 'actions', acts, 'at', now());
+                            'register_reminders', regs, 'exam_fee_reminders', exams, 'feedback_reminders', fb, 'actions', acts, 'setup', setup, 'at', now());
 end $$;
 
 -- Whether a child is on a session's register is only asked by the feedback
