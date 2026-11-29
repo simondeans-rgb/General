@@ -28,6 +28,19 @@ export const APPLY_EVENT_SQL =
 export const eventParams = (e: LedgerEvent) =>
   [e.provider, e.ref, e.invoiceId, e.amountMinor, e.outcome, e.failureCode ?? null, e.refundedMinor ?? null];
 
+/**
+ * What the webhook route calls, as service_role, with every verified event
+ * (0074): the database records it once by its event id — a retried webhook
+ * is harmless — and applies payments, failures, refunds, failed refunds,
+ * disputes and chargebacks, or files money naming no invoice we know as
+ * unmatched for the office. Returns {duplicate, outcome, payment_id, unmatched_id}.
+ */
+export const RECORD_EVENT_SQL =
+  'select app.record_provider_event($1, $2, $3, $4::jsonb) as result';
+
+export const eventRecordParams = (event: { id: string; type: string }, provider = 'stripe') =>
+  [provider, event.id, event.type, JSON.stringify(event)];
+
 type StripeObject = Record<string, any>;
 type StripeEvent = { id: string; type: string; data: { object: StripeObject } };
 
@@ -102,7 +115,7 @@ function timingSafeEqual(a: string, b: string): boolean {
  * guardian (so RLS proves it is theirs) and pays what is outstanding.
  */
 export function checkoutSessionParams(inv: {
-  id: string; number: string; outstanding_minor: number; family_id: string; studio_name: string;
+  id: string; number: string; outstanding_minor: number; family_id: string; studio_name: string; studio_id?: string;
 }, urls: { success: string; cancel: string }) {
   if (!(inv.outstanding_minor > 0)) throw new Error('Nothing is outstanding on this invoice');
   return {
@@ -117,8 +130,10 @@ export function checkoutSessionParams(inv: {
         product_data: { name: `${inv.studio_name} — invoice ${inv.number}` },
       },
     }],
-    metadata: { invoice_id: inv.id, family_id: inv.family_id },
-    payment_intent_data: { metadata: { invoice_id: inv.id, family_id: inv.family_id } },
+    // The school travels with the payment too, so money for an invoice that
+    // has since gone missing still reaches that school's office as unmatched.
+    metadata: { invoice_id: inv.id, family_id: inv.family_id, ...(inv.studio_id ? { studio_id: inv.studio_id } : {}) },
+    payment_intent_data: { metadata: { invoice_id: inv.id, family_id: inv.family_id, ...(inv.studio_id ? { studio_id: inv.studio_id } : {}) } },
   } as const;
 }
 

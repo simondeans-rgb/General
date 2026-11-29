@@ -68,6 +68,7 @@ const office = (who: Who): Entry[] => [
   { who, screen: '/today', name: 'dashboard.UPCOMING_TRIALS', sql: Dash.UPCOMING_TRIALS },
   { who, screen: '/today', name: 'dashboard.SESSIONS_BETWEEN (today)', sql: Dash.SESSIONS_BETWEEN, params: c => [day(c.now), day(c.now, 1)] },
   { who, screen: '/today', name: 'billing.SUMMARY', sql: B.SUMMARY },
+  { who, screen: '/today', name: 'billing.PAYMENT_EXCEPTIONS (Today)', sql: B.PAYMENT_EXCEPTIONS },
   { who, screen: '/today', name: 'safeguarding.SAFEGUARDING_TODAY', sql: S.SAFEGUARDING_TODAY },
   // People
   { who, screen: '/people', name: 'people.FAMILIES', sql: P.FAMILIES },
@@ -85,6 +86,7 @@ const office = (who: Who): Entry[] => [
   { who, screen: '/billing', name: 'billing.INVOICES', sql: B.INVOICES },
   { who, screen: '/billing', name: 'billing.OVERDUE_FAMILIES', sql: B.OVERDUE_FAMILIES },
   { who, screen: '/billing', name: 'billing.AGED_DEBT', sql: B.AGED_DEBT },
+  { who, screen: '/billing', name: 'billing.PAYMENT_EXCEPTIONS', sql: B.PAYMENT_EXCEPTIONS },
   // Messages, events, requests, account
   { who, screen: '/inbox', name: 'inbox.THREADS', sql: I.THREADS },
   { who, screen: '/inbox', name: 'inbox.BROADCASTS', sql: I.BROADCASTS },

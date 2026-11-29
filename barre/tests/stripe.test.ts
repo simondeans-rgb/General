@@ -84,14 +84,22 @@ describe('applying provider events to the ledger', () => {
     });
   });
 
-  it('a refund reported by the provider reopens the invoice', async () => {
+  // As the office's own refunds (0045): money handed back means the family
+  // was charged less, so a credit note — the invoice stays settled and
+  // nobody is chased for it (0074). A replay changes nothing.
+  it('a refund reported by the provider is a credit note, and the invoice stays settled', async () => {
     await asService(async q => {
       await q(APPLY_EVENT_SQL, ev('succeeded'));
       await q(APPLY_EVENT_SQL, ev('refunded', { refundedMinor: 9000 }));
       await q(APPLY_EVENT_SQL, ev('refunded', { refundedMinor: 9000 }));
       const [inv] = await q('select status, paid_minor from invoice where id = $1', [INVOICE]);
-      expect(inv.status).toBe('refunded');
-      expect(Number(inv.paid_minor)).toBe(0);
+      expect(inv.status).toBe('paid');
+      const cns = await q('select amount_minor::int a, refunded_minor::int r from credit_note where invoice_id = $1', [INVOICE]);
+      expect(cns).toEqual([{ a: 9000, r: 9000 }]);
+      const refunds = await q(`select r.amount_minor::int a from refund r join payment p on p.id = r.payment_id where p.provider_ref = 'pi_test_1'`);
+      expect(refunds).toEqual([{ a: 9000 }]);
+      const [f] = await q('select balance_minor from family where id = $1', [FAMILY23]);
+      expect(Number(f.balance_minor)).toBe(0);
     });
   });
 
