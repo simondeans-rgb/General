@@ -79,9 +79,10 @@ export function DatabaseGate({ children }: { children: React.ReactNode }) {
             {first ? (
               <ol className="mt-4 space-y-1.5 text-[0.875rem]">
                 {stages.map((x, i) => (
-                  <li key={x.phase} className={i === at ? 'font-semibold text-ink' : i < at ? 'text-ink-3' : 'text-ink-3/70'}
+                  <li key={x.phase} className={i === at ? 'font-semibold text-ink' : 'text-ink-3'}
                       aria-current={i === at ? 'step' : undefined}>
-                    {x.label}{i === at ? '…' : ''}
+                    {/* Done and still-to-come steps were told apart by a faint grey that failed contrast (SW-019): now in words. */}
+                    {x.label}{i === at ? '…' : ''}{i < at && <span className="text-ink-2"> · done</span>}
                     {i === at && now && <span className="ml-1 font-normal tabular-nums text-ink-2">{now}</span>}
                   </li>
                 ))}
