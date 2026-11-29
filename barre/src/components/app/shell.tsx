@@ -24,6 +24,7 @@ import { SchoolSwitcher } from './school-switcher';
 import { useBrandedInstall } from './pwa';
 import { NotificationBell } from './notifications';
 import { ScopeNotice } from './role-scope';
+import { useSimpleMode } from './simple-mode';
 import { useLocationHash, sectionActive, onSectionClick } from './section-hash';
 import dynamic from 'next/dynamic';
 // Office-only, so families and teachers never download it (R-062).
@@ -177,6 +178,12 @@ export function Shell({
   // A teacher's "just registers" setting (F14): Today alone in the tab bar, the rest under More.
   const regOnly = useRows<{ on: boolean }>(['register-only'], `select app.my_register_only() as on`, [],
     { enabled: session?.role === 'teacher' }).data?.[0]?.on === true;
+  // Simpler mode trims the office's tabs (SW-028): Events only for a school
+  // that does exams, shows or competitions, and the audit history waits
+  // behind "Show advanced settings". Nothing is deleted.
+  const simpleMode = useSimpleMode();
+  const trim = (href: string) => simpleMode.hide && (href === '/account#history'
+    || (href === '/events' && !simpleMode.offers('exams') && !simpleMode.offers('shows') && !simpleMode.offers('competitions')));
 
   React.useEffect(() => {
     if (loaded && !session) router.replace('/');
@@ -230,7 +237,8 @@ export function Shell({
     : regOnly && session.role === 'teacher'
       ? NAV.teacher.map(n => n.href === '/teach' ? { ...n, primary: true } : n)
       : NAV[session.role]).map(n => n.sub && (session.role !== 'owner' || session.platform || session.support)
-      ? { ...n, sub: n.sub.filter(x => !x.ownerOnly) } : n);
+      ? { ...n, sub: n.sub.filter(x => !x.ownerOnly) } : n)
+    .map(n => n.sub ? { ...n, sub: n.sub.filter(x => !trim(x.href)) } : n);
 
   const office = session.role === 'owner' || session.role === 'admin';
   const area = nav.find(i => i.sub && i.sub.length > 1 && groupActive(pathname, i));
