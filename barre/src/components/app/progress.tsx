@@ -448,7 +448,7 @@ export function Reflections({ studentId }: { studentId: string }) {
         <li key={r.id} className="flex gap-2 text-sm">
           <span aria-label={`Mood ${r.mood} of 5`} className="text-base leading-5">{P.MOODS[r.mood - 1]}</span>
           <span className="min-w-0 flex-1">{r.text ?? <span className="text-ink-3">No words</span>}
-            <span className="block text-[0.75rem] text-ink-3">{r.class_name ?? ''} · {relativeDay(r.created_at)}</span></span>
+            <span className="block text-[0.75rem] text-ink-3">{[r.class_name, r.goal ? `About: ${r.goal}` : null, relativeDay(r.created_at)].filter(Boolean).join(' · ')}</span></span>
         </li>
       ))}
     </ul>

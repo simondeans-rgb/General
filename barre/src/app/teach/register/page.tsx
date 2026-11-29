@@ -293,7 +293,7 @@ function Register() {
                 action={!closingHere && !locked ? <Button onClick={() => reopen.mutate()} loading={reopen.isPending}>Reopen</Button> : undefined} />
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Link href={`/teach/feedback/?session=${sessionId}`} className="sm:flex-1">
-                  <Button variant="primary" size="lg" className="w-full" tabIndex={-1}>Give class feedback</Button>
+                  <Button variant="primary" size="lg" className="w-full" tabIndex={-1}>Feedback for this class</Button>
                 </Link>
               </div>
             </>

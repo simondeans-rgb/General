@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
-import { Button, ErrorState, Input, Skeleton } from '@/components/ui';
+import { Button, ErrorState, Input, Select, Skeleton, StatusLine } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
@@ -52,7 +52,9 @@ export function FrameworkSettings() {
   return (
     <Card>
       <CardHeader title="Skills teachers assess" subtitle="One list per style. Teachers set each child’s level; families and students see it." />
+      <TrackingDefaultSetting />
       <SkillPublishSetting />
+      <TemplatePicker />
       {fws.isLoading && <div className="pt-3"><Skeleton className="h-24" /></div>}
       {write.error != null && <div className="pt-3"><ErrorState error={write.error} /></div>}
       <div className="grid gap-x-10 gap-y-6 pt-4 sm:grid-cols-2">
@@ -82,6 +84,71 @@ export function FrameworkSettings() {
         ))}
       </div>
     </Card>
+  );
+}
+
+/** SW-009: how much each class tracks unless it chooses for itself. Reminders follow it. */
+function TrackingDefaultSetting() {
+  const row = useRows<{ id: string; tracking_default: P.Depth | null }>(['tracking-default'], P.TRACKING_DEFAULT);
+  const write = useWrite();
+  const cur = row.data?.[0];
+  if (!cur) return null;
+  const options: [P.Depth | '', string, string][] = [
+    ['', 'By age', 'Up to 8 Light, up to 12 Structured, older Advanced.'],
+    ...P.DEPTHS.map(d => [d.key, d.label, `${d.hint} ${d.pace}.`] as [P.Depth, string, string]),
+  ];
+  return (
+    <fieldset className="pt-4">
+      <legend className="text-[0.875rem] font-semibold">How much classes track, unless a class chooses</legend>
+      <p className="text-[0.8125rem] text-ink-3">Teachers can change it for their own class. Nothing is ever ranked or shown to other families.</p>
+      {write.error != null && <div className="pt-2"><ErrorState error={write.error} /></div>}
+      {options.map(([k, title, hint]) => (
+        <label key={k || 'age'} className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
+          <input type="radio" name="tracking-default" className="mt-1 size-4 accent-[var(--color-accent)]" checked={(cur.tracking_default ?? '') === k}
+            onChange={() => write.mutate({ sql: P.SET_TRACKING_DEFAULT, params: [cur.id, k || null] })} />
+          <span><span className="block text-[0.9375rem] font-medium">{title}</span><span className="block text-[0.8125rem] text-ink-3">{hint}</span></span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** SW-024: start a style's list from a ready-made one, then edit it as the school's own. */
+function TemplatePicker() {
+  const studio = useRows<{ id: string }>(['tracking-default'], P.TRACKING_DEFAULT).data?.[0];
+  const templates = useRows<P.Template>(['framework-templates'], P.TEMPLATES);
+  const styles = useRows<{ id: string; name: string }>(['styles'], P.STYLES);
+  const [key, setKey] = React.useState('');
+  const [style, setStyle] = React.useState('');
+  const [said, setSaid] = React.useState<string | null>(null);
+  const { session } = useSession();
+  const qc = useQueryClient();
+  const copy = useMutation({
+    mutationFn: () => runAs(session, q => q<{ added: number }>(P.COPY_TEMPLATE, [studio!.id, key, style || null])),
+    onSuccess: r => { const n = r[0]?.added ?? 0; setSaid(n ? `${n} skill${n === 1 ? '' : 's'} added. Rename or remove any below.` : 'Nothing new to add: the list already has these skills.');
+      qc.invalidateQueries({ queryKey: ['db'] }); },
+  });
+  const t = templates.data?.find(x => x.key === key);
+  if (!studio || !templates.data?.length) return null;
+  return (
+    <div className="space-y-2 pt-4">
+      <p className="text-[0.875rem] font-semibold">Start from a ready-made list</p>
+      <p className="text-[0.8125rem] text-ink-3">Ballet, Tap, Jazz, Contemporary, Street and Musical theatre. The copy is yours to change; only missing skills are added.</p>
+      <div className="flex flex-wrap gap-2">
+        <Select aria-label="Ready-made list" value={key} onChange={e => { setKey(e.target.value); setSaid(null); }} className="h-10 w-auto min-w-0 flex-1 basis-48 text-[0.875rem]">
+          <option value="">Choose a style</option>
+          {templates.data.map(x => <option key={x.key} value={x.key}>{x.style}</option>)}
+        </Select>
+        <Select aria-label="Copy onto" value={style} onChange={e => setStyle(e.target.value)} className="h-10 w-auto min-w-0 flex-1 basis-48 text-[0.875rem]">
+          <option value="">{t ? `A style called ${t.style}` : 'The style of that name'}</option>
+          {styles.data?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </Select>
+        <Button disabled={!key} loading={copy.isPending} onClick={() => copy.mutate()}>Copy</Button>
+      </div>
+      {t && <p className="text-[0.8125rem] text-ink-2">{t.summary} {t.skills.map(k => k.name).join(', ')}.</p>}
+      {said && <StatusLine title={said} />}
+      {copy.error != null && <ErrorState error={copy.error} />}
+    </div>
   );
 }
 

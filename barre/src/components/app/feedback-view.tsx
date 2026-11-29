@@ -13,6 +13,7 @@ import { useSession } from '@/lib/auth/session';
 import { Button, Input } from '@/components/ui';
 import { SkillsPanel, Goals, Milestones, Timeline, ReportCard, ThenAndNow } from '@/components/app/progress';
 import { ChildView } from '@/components/app/child-view';
+import { NowWorkingOn } from '@/components/app/now-working-on';
 import { ViewTabs } from '@/components/ui';
 import { relativeDay, ageFrom, dateShort, time } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -76,6 +77,7 @@ export function FeedbackView({ allow, title, showStudent }: {
                           <h3 className="min-w-0 flex-1 font-semibold">{n.headline}</h3>
                           <span className="shrink-0 text-[0.8125rem] text-ink-3">{relativeDay(n.shared_at!)}</span>
                         </div>
+                        {n.class_comment && <p className="mt-1 text-[0.9062rem] text-ink-2">{n.class_comment}</p>}
                         {n.going_well && (
                           <blockquote className="mt-1.5 text-[1rem] leading-snug text-ink">“{n.going_well}”</blockquote>
                         )}
@@ -101,6 +103,7 @@ export function FeedbackView({ allow, title, showStudent }: {
             {kid && <SkillsSection studentId={kid.id} name={kid.first_name} student={student} optedOut={kid.skill_tracking_opt_out} />}
           </div>
           <div className="min-w-0 space-y-10">
+            {kid && <NowWorkingOn studentId={kid.id} name={student ? undefined : kid.first_name} student={student} />}
             {kid && <ProgressBlock studentId={kid.id} name={kid.first_name} dob={kid.date_of_birth} student={student} />}
           </div>
         </div>
@@ -162,7 +165,7 @@ function ProgressBlock({ studentId, name, dob, student }: { studentId: string; n
   return (
     <>
       <MilestonesSection studentId={studentId} />
-      {student && teen && <ReflectCard />}
+      {student && teen && <ReflectCard studentId={studentId} />}
       <section aria-labelledby="goals-h">
         <SectionHead id="goals-h" title="Goals this term" meta={student ? 'Your teacher agrees them with you' : undefined} />
         <Goals studentId={studentId} mode={student ? 'student' : 'family'} />
@@ -197,16 +200,19 @@ function MilestonesSection({ studentId }: { studentId: string }) {
 }
 
 /** After class, a quick thought for the student and their teachers only (R-025). */
-function ReflectCard() {
+function ReflectCard({ studentId }: { studentId: string }) {
   const { session } = useSession();
   const qc = useQueryClient();
   const recent = useRows<{ id: string; name: string; starts_at: string }>(['reflect-classes'], P.MY_RECENT_CLASSES);
+  // A reflection can be about one of their goals (SW-009).
+  const goals = (useRows<P.Goal>(['goals', studentId], P.GOALS, [studentId]).data ?? []).filter(g => g.status === 'agreed' || g.status === 'proposed');
+  const [goal, setGoal] = React.useState<string | null>(null);
   const [mood, setMood] = React.useState(0);
   const [text, setText] = React.useState('');
   const [done, setDone] = React.useState(false);
   const c = recent.data?.[0];
   const save = useMutation({
-    mutationFn: () => runAs(session, q => q(P.ADD_REFLECTION, [c!.id, mood, text])),
+    mutationFn: () => runAs(session, q => q(P.ADD_REFLECTION, [c!.id, mood, text, goal])),
     onSuccess: () => { setDone(true); qc.invalidateQueries({ queryKey: ['db'] }); },
   });
   if (!c && !done) return null;
@@ -219,6 +225,10 @@ function ReflectCard() {
           <Choice label="How it went" layout="grid" tick="corner" size="sm" className="grid-cols-5 gap-1.5" value={mood ? String(mood) : null}
             onChange={v => setMood(Number(v))}
             options={P.MOODS.map((_, i) => ({ value: String(i + 1), label: MOOD_WORDS[i], 'aria-label': `${MOOD_WORDS[i]}, ${i + 1} of 5` }))} />
+          {goals.length > 0 && (
+            <Choice label="About your goal (optional)" size="sm" value={goal} onChange={v => setGoal(v === goal ? null : v)}
+              options={goals.map(g => ({ value: g.id, label: g.text }))} />
+          )}
           <Input aria-label="One sentence (optional)" placeholder="One sentence (optional)" maxLength={280} value={text} onChange={e => setText(e.target.value)} />
           {save.error != null && <ErrorState error={save.error} />}
           <Button variant="primary" disabled={!mood} loading={save.isPending} onClick={() => save.mutate()}>Save</Button>

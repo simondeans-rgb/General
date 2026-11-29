@@ -21,6 +21,7 @@ import { useDueReminders } from '@/components/app/family-money';
 import { useFamilyVoice } from '@/components/app/adult-self';
 import { ComingUpStrip, ReportAbsence, useClashes, clashTitle, clashDetail } from '@/components/app/family-home';
 import { InstallGuide } from '@/components/app/install-guide';
+import { NowWorkingOn } from '@/components/app/now-working-on';
 
 type Child = { id: string; first_name: string; last_name: string; date_of_birth: string; class_names: string | null; is_me?: boolean };
 type Invoice = { id: string; number: string; status: string; issued_on: string; due_on: string; total_minor: number; paid_minor: number };
@@ -216,6 +217,13 @@ export default function FamilyHome() {
                     {[...week, ...later].map(s => <ClassRow key={`${s.id}-${s.student_id}`} s={s} c={changes.get(s.id)} later={!week.length} />)}
                   </ul>
                 )}
+                {/* What this child is working on, on their own line (SW-009). */}
+                <div className="pt-3">
+                  <NowWorkingOn studentId={child.id} name={child.is_me ? undefined : child.first_name} student={child.is_me} compact />
+                  <Link href={`/family/feedback?child=${child.id}`} className="mt-1 inline-flex min-h-10 items-center gap-1 text-[0.8125rem] font-semibold text-accent-text hover:underline">
+                    Progress and goals <ArrowRight className="size-3.5" aria-hidden />
+                  </Link>
+                </div>
               </section>
             );
           })}

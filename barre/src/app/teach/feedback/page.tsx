@@ -5,13 +5,13 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, ChevronDown, Plus, X } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, Flag, Plus, X } from 'lucide-react';
 import { Shell } from '@/components/app/shell';
 import { LastFeedback } from '@/components/app/last-feedback';
 import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
-import { Beats, Button, EmptyState, ErrorState, Input, Notice, Skeleton, Choice, StatusLine } from '@/components/ui';
+import { Beats, Button, EmptyState, ErrorState, Input, SectionHead, Skeleton, Choice, StatusLine, Word } from '@/components/ui';
 import * as P from '@/lib/repos/progress';
 import * as H from '@/lib/repos/hub';
 import { time, dateLong, dateShort } from '@/lib/format';
@@ -34,10 +34,14 @@ export default function ClassFeedbackPage() {
   return <Suspense fallback={<div className="min-h-dvh" />}><ClassFeedback /></Suspense>;
 }
 
+const AUTOSAVE_MS = 1200;
+
 /**
- * Feedback for a whole class in a few taps (R-021, UR-44): select everyone,
- * tap the phrases that fit, share. Or tap a child for their own words.
- * Nothing reaches a family until "Share with families".
+ * Feedback for a whole class at the end of it (R-021, UR-44, SW-010): one
+ * comment for everyone, then each child who was there with their current
+ * goal on the line, the phrases that fit and a personal line if wanted.
+ * Everything saves as a draft as you go, on the server, so another phone
+ * picks up where this one stopped. Nothing reaches a family until "Share".
  */
 function ClassFeedback() {
   const sessionId = useSearchParams().get('session') ?? '';
@@ -54,18 +58,23 @@ function ClassFeedback() {
     ['class-depth', classId], P.CLASS_DEPTH, [classId], { enabled: !!classId });
   const previous = useRows<P.PreviousChips>(['previous-chips', sessionId], P.PREVIOUS_SESSION_CHIPS, [sessionId], { enabled: !!sessionId });
   const resources = useRows<{ id: string; title: string; kind: string }>(['class-resources', classId], H.CLASS_RESOURCES, [classId], { enabled: !!classId });
+  const goals = useRows<P.SessionGoal>(['session-goals', sessionId], P.SESSION_GOALS, [sessionId], { enabled: !!sessionId });
   const depth = depthRow.data?.[0]?.depth ?? 'full';
+  const depthInfo = P.DEPTHS.find(d => d.key === depth);
 
   const [drafts, setDrafts] = React.useState<Record<string, Draft>>({});
   const [open, setOpen] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const [done, setDone] = React.useState<string | null>(null);
+  const [savedAt, setSavedAt] = React.useState<Date | null>(null);
 
-  const list = (kids.data ?? []).filter(k => k.status !== 'absent' && k.status !== 'excused');
+  // Feedback is for the children who were there (SW-010): present or late, and visitors marked in.
+  const list = (kids.data ?? []).filter(k => k.status === 'present' || k.status === 'late' || k.status === 'trial');
+  const unmarked = (kids.data ?? []).filter(k => k.status == null && !k.visiting).length;
   const byId = new Map(list.map(k => [k.student_id, k]));
   const draftOf = (id: string): Draft => drafts[id] ?? (byId.get(id) ? saved(byId.get(id)!) : saved({} as P.FeedbackKid));
   const changed = Object.entries(drafts).filter(([id, d]) => byId.get(id) && !same(d, saved(byId.get(id)!)));
-  // While a save or share is on its way, children's feedback is locked.
+  // While sharing, children's feedback is locked; an autosave never locks anything.
   const busy = React.useRef(false);
   const upd = (id: string, f: (d: Draft) => Draft) => { if (!busy.current) setDrafts(x => ({ ...x, [id]: f(x[id] ?? draftOf(id)) })); };
   const toggle = (id: string, kind: Kind, label: string) =>
@@ -99,7 +108,7 @@ function ClassFeedback() {
   });
 
   const save = useMutation({
-    mutationFn: async (share: boolean) => {
+    mutationFn: async ({ share }: { share: boolean; auto?: boolean }) => {
       // The screen started from what was saved, so each item is the whole new state.
       const items = changed.map(([student_id, d]) => ({ student_id, going_well: d.going_well, work_on: d.work_on, note: d.note,
         work_on_note: d.work_on_note, work_on_resource_id: d.resource, replace: true,
@@ -108,17 +117,16 @@ function ClassFeedback() {
       // Exactly what is being sent: anything typed after this stays a draft (round 2: an edit was lost once).
       const sent: Record<string, Draft> = Object.fromEntries(changed);
       return runAs(session, async q => {
-        const [r] = await q<{ n: number }>(P.SAVE_CLASS_FEEDBACK, [sessionId, JSON.stringify(items), false]);
+        const [r] = items.length ? await q<{ n: number }>(P.SAVE_CLASS_FEEDBACK, [sessionId, JSON.stringify(items), false]) : [{ n: 0 }];
         if (share) await q(P.SHARE_SESSION_FEEDBACK, [sessionId]);
         return { n: r?.n ?? 0, share, edits, sent };
       });
     },
-    onSuccess: async ({ n, share, edits, sent }) => {
-      const drafts = sent;
+    onSuccess: async ({ n, share, edits, sent }, { auto }) => {
       // Show the new state at once rather than "0 of 12" until a refetch lands (teachers D9).
       qc.setQueriesData<P.FeedbackKid[]>({ predicate: q => q.queryKey.includes('session-feedback') && q.queryKey.includes(sessionId) },
         old => old?.map(k => {
-          const d = drafts[k.student_id];
+          const d = sent[k.student_id];
           const has = d ? (d.going_well.length || d.work_on.length || d.note.trim() || d.work_on_note.trim()) : (k.going_well || k.work_on);
           const nk = d ? { ...k, going_well_chips: d.going_well, work_on_chips: d.work_on, note: d.note, work_on_note: d.work_on_note,
             work_on_resource_id: d.resource, going_well: has ? (k.going_well ?? '…') : null, work_on: d.work_on.length || d.work_on_note ? (k.work_on ?? '…') : null } : k;
@@ -126,19 +134,32 @@ function ClassFeedback() {
         }));
       // Clear only the drafts that went; a change made meanwhile is kept.
       setDrafts(x => Object.fromEntries(Object.entries(x).filter(([id, d]) => sent[id] !== d)));
+      setSavedAt(new Date());
+      if (auto) { await qc.invalidateQueries({ queryKey: ['db'] }); return; }
       setOpen(null); setPicked(new Set());
-      setDone(share ? 'Families can see it now, and have been told.'
+      setDone(share ? 'Shared with each child’s family, and they have been told.'
         : edits && edits === n ? `Saved. Families see the change, marked as edited.`
-        : `${n - edits} draft${n - edits === 1 ? '' : 's'} saved. Nothing new is shared yet.${edits ? ` ${edits} shared note${edits === 1 ? '' : 's'} updated, marked as edited.` : ''}`);
+        : `${n - edits} draft${n - edits === 1 ? '' : 's'} saved. Nothing new is shared yet.`);
       await qc.invalidateQueries({ queryKey: ['db'] });
     },
   });
-  busy.current = save.isPending;
+  busy.current = save.isPending && !save.variables?.auto;
+  const sharing = busy.current;
+
+  // Drafts save themselves a moment after the last tap (SW-010).
+  React.useEffect(() => {
+    if (!changed.length || save.isPending) return;
+    const t = window.setTimeout(() => save.mutate({ share: false, auto: true }), AUTOSAVE_MS);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts, save.isPending]);
+
   const drafted = (kids.data ?? []).filter(k => byId.has(k.student_id) && (k.going_well || k.work_on)).length;
   const shared = (kids.data ?? []).filter(k => byId.has(k.student_id) && k.shared).length;
   const unshared = (kids.data ?? []).filter(k => (k.going_well || k.work_on) && !k.shared).length;
   const allPicked = list.length > 0 && list.every(k => picked.has(k.student_id));
   const chipList = (kind: Kind) => (chips.data ?? []).filter(c => c.kind === kind);
+  const goalsOf = (id: string) => (goals.data ?? []).filter(g => g.student_id === id);
 
   return (
     <Shell title={m ? m.name : 'Class feedback'} subtitle={m ? `Feedback · ${dateLong(m.starts_at)} · ${time(m.starts_at)}` : undefined}
@@ -146,34 +167,38 @@ function ClassFeedback() {
       actions={<Link href={`/teach/register/?session=${sessionId}`} aria-label="Back to the register"
         className="grid size-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2"><ArrowLeft className="size-5" aria-hidden /></Link>}>
       <div className="mx-auto max-w-2xl space-y-6">
-        {done && <div role="status"><StatusLine live={false} title={done} /></div>}
+        {done && <div role="status"><StatusLine live={false} title={done}
+          action={<Link href="/teach" className="shrink-0 text-[0.8125rem] font-semibold text-accent-text hover:underline">Feedback to finish</Link>} /></div>}
         {save.error != null && <ErrorState error={save.error} />}
         {kids.isLoading && <Skeleton className="h-40" />}
-        {kids.data && list.length === 0 && <EmptyState title="Nobody to give feedback to" body="Take the register first. Feedback is for the children who were there."
+        {kids.data && list.length === 0 && <EmptyState title={unmarked ? 'Take the register first' : 'Nobody to give feedback to'}
+          body="Feedback is for the children who were there. Mark them present on the register."
           action={<Link href={`/teach/register/?session=${sessionId}`}><Button tabIndex={-1}>Open register</Button></Link>} />}
+
+        {list.length > 0 && depthInfo && (
+          <p className="text-[0.8125rem] text-ink-3">
+            <Word tone="muted">{depthInfo.label}</Word> <span className="ml-1">{depthInfo.pace}{depth === 'notes' ? ' · no levels shown to children' : ''}</span>
+          </p>
+        )}
+
+        {list.length > 0 && <ClassComment sessionId={sessionId} count={list.length} />}
 
         {list.length > 0 && (
           <section aria-labelledby="fb-h">
             <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 border-b-2 border-ink pb-2">
-              <h2 id="fb-h" className="section-title flex-1">Tap a child, or select several</h2>
+              <h2 id="fb-h" className="section-title flex-1">Each child</h2>
               <span className="tnum text-[0.8125rem] text-ink-3">{drafted} of {list.length} done{shared ? ` · ${shared} shared` : ''}</span>
               <Beats value={drafted} max={list.length} label={`${drafted} of ${list.length} have feedback`} />
             </div>
 
-            <fieldset disabled={save.isPending} className="m-0 min-w-0 border-0 p-0">
+            <fieldset disabled={sharing} className="m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Feedback for each child</legend>
-            {save.isPending && (
-              <p role="status" className="pt-3 text-[0.8125rem] font-semibold text-ink-2">
-                {save.variables ? 'Sharing with families…' : 'Saving…'} Editing waits until it has gone.
-              </p>
-            )}
+            {sharing && <p role="status" className="pt-3 text-[0.8125rem] font-semibold text-ink-2">Sharing with families… Editing waits until it has gone.</p>}
             <div className="flex flex-wrap items-center gap-2 py-3">
               <Button size="sm" aria-pressed={allPicked} onClick={() => setPicked(allPicked ? new Set() : new Set(list.map(k => k.student_id)))}>
                 {allPicked ? <><X className="size-4" aria-hidden /> Clear selection</> : <><Check className="size-4" aria-hidden /> Select all {list.length}</>}
               </Button>
-              {lastWeek.length > 0 && (
-                <Button size="sm" onClick={sameAsLastWeek}>Same as last week</Button>
-              )}
+              {lastWeek.length > 0 && <Button size="sm" onClick={sameAsLastWeek}>Same as last week</Button>}
               {lastWeek.length > 0 && <span className="text-[0.8125rem] text-ink-3">{lastWeek.length} had phrases on {dateShort(previous.data![0]!.starts_at)}</span>}
             </div>
 
@@ -193,9 +218,10 @@ function ClassFeedback() {
                 const d = draftOf(k.student_id);
                 const isOpen = open === k.student_id;
                 const dirty = !!drafts[k.student_id] && !same(drafts[k.student_id]!, saved(k));
-                const state = dirty ? ['Not saved yet', 'text-accent-text font-semibold'] : k.shared ? [k.edited_at ? 'Shared · edited' : 'Shared', 'text-positive font-semibold']
+                const state = dirty ? ['Saving soon', 'text-ink-2'] : k.shared ? [k.edited_at ? 'Shared · edited' : 'Shared', 'text-positive font-semibold']
                   : (k.going_well || k.work_on) ? ['Draft', 'text-ink-2'] : null;
                 const summary = [...d.going_well, ...d.work_on].join(', ');
+                const g = goalsOf(k.student_id);
                 return (
                   <li key={k.student_id} className="flex items-start gap-1">
                     <label className="grid min-h-14 w-11 shrink-0 cursor-pointer place-items-center">
@@ -210,6 +236,13 @@ function ClassFeedback() {
                           <span className="block text-[1rem] font-semibold">{k.first_name} {k.last_name}
                             {k.visiting && <span className="ml-2 rounded-[var(--radius-sm)] bg-peach-soft px-1.5 py-px text-[0.75rem] font-semibold text-ink">{k.visiting === 'trial' ? 'Trial' : 'Drop-in'}</span>}
                           </span>
+                          {/* The goal they are working on, so it is revisited every class (SW-009). */}
+                          {g.length > 0 && (
+                            <span className="flex items-center gap-1 truncate text-[0.8125rem] text-ink-2">
+                              <Flag className="size-3.5 shrink-0 text-accent-text" aria-hidden />
+                              <span className="sr-only">Goal: </span>{g.map(x => x.text).join(' · ')}
+                            </span>
+                          )}
                           {summary && !isOpen && <span className="block truncate text-[0.8125rem] text-ink-3">{summary}</span>}
                         </span>
                         {state && <span className={cn('text-[0.8125rem]', state[1])}>{state[0]}</span>}
@@ -222,7 +255,7 @@ function ClassFeedback() {
                             <ChipRow key={kind} kind={kind} chips={chipList(kind)} on={label => d[kind].includes(label)}
                               onTap={label => toggle(k.student_id, kind, label)} />
                           ))}
-                          <Input aria-label={`Going well, in your words, for ${k.first_name}`} placeholder="Going well, in your words (optional)" value={d.note}
+                          <Input aria-label={`A personal line for ${k.first_name}`} placeholder={`A personal line for ${k.first_name} (optional)`} value={d.note}
                                  onChange={e => upd(k.student_id, x => ({ ...x, note: e.target.value }))} />
                           <Input aria-label={`To work on, in your words, for ${k.first_name}`} placeholder="To work on, in your words (optional)" value={d.work_on_note}
                                  onChange={e => upd(k.student_id, x => ({ ...x, work_on_note: e.target.value }))} />
@@ -238,6 +271,7 @@ function ClassFeedback() {
                             <SkillPicker studentId={k.student_id} value={d.skills}
                                          onChange={sk => upd(k.student_id, x => ({ ...x, skills: sk }))} />
                           )}
+                          <GoalLine studentId={k.student_id} name={k.first_name} goals={g} resources={resources.data ?? []} />
                           {k.shared && <p className="text-[0.8125rem] text-ink-3">Already shared. If you change it, the family sees it marked as edited.</p>}
                         </div>
                       )}
@@ -252,22 +286,106 @@ function ClassFeedback() {
 
         {list.length > 0 && (
           <div className="space-y-2 border-t border-line pt-4">
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button className="sm:flex-1" size="lg" disabled={!changed.length} loading={save.isPending && save.variables === false} onClick={() => save.mutate(false)}>
-                Save {changed.length || ''} draft{changed.length === 1 ? '' : 's'}
-              </Button>
-              <Button className="sm:flex-1" size="lg" variant="primary" disabled={!changed.length && !unshared} loading={save.isPending && save.variables === true}
-                      onClick={() => save.mutate(true)}>
-                Share with families
-              </Button>
-            </div>
-            <p className="text-[0.8125rem] text-ink-3">Nothing reaches a family until you share.{unshared ? ` ${unshared} saved draft${unshared === 1 ? '' : 's'} waiting.` : ''}</p>
+            <p role="status" className="min-h-[1.25rem] text-[0.8125rem] text-ink-3">
+              {save.isPending && save.variables?.auto ? 'Saving draft…'
+                : changed.length ? 'Unsaved changes, saving in a moment.'
+                : savedAt ? `Draft saved ${time(savedAt.toISOString())}. Open this class on any device to carry on.`
+                : 'Drafts save as you go. Open this class on any device to carry on.'}
+            </p>
+            <Button className="w-full" size="lg" variant="primary" disabled={!changed.length && !unshared} loading={sharing}
+                    onClick={() => save.mutate({ share: true })}>
+              Share with families
+            </Button>
+            <p className="text-[0.8125rem] text-ink-3">Each child’s feedback goes to their own family and, if they have an account, to them. Nothing is shared until you tap Share.{unshared ? ` ${unshared} draft${unshared === 1 ? '' : 's'} waiting.` : ''}</p>
           </div>
         )}
 
         {classId && <ClassSettings classId={classId} chips={chips.data ?? []} depthRow={depthRow.data?.[0]} />}
       </div>
     </Shell>
+  );
+}
+
+/** One comment for the whole class, written once (SW-010). It saves itself, and goes with each child's note. */
+function ClassComment({ sessionId, count }: { sessionId: string; count: number }) {
+  const { session } = useSession();
+  const row = useRows<{ comment: string | null }>(['session-comment', sessionId], P.SESSION_COMMENT, [sessionId]);
+  const [text, setText] = React.useState<string | null>(null);
+  const savedText = row.data?.[0]?.comment ?? '';
+  const value = text ?? savedText;
+  const write = useMutation({
+    mutationFn: (t: string) => runAs(session, q => q(P.SET_SESSION_COMMENT, [sessionId, t])),
+  });
+  React.useEffect(() => {
+    if (text == null || text === savedText) return;
+    const t = window.setTimeout(() => write.mutate(text), AUTOSAVE_MS);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+  return (
+    <section aria-labelledby="cc-h">
+      <SectionHead id="cc-h" title="For the whole class" meta={write.isPending ? 'Saving…' : write.isSuccess ? 'Saved' : 'Optional'} />
+      <textarea id="class-comment" aria-labelledby="cc-h" rows={2} maxLength={600} value={value} onChange={e => setText(e.target.value)}
+        placeholder="What the class worked on today, for every family"
+        className="mt-2 w-full rounded-[var(--radius-md)] border border-line-strong bg-surface p-3 text-[0.9375rem]
+                   focus:border-accent-line focus:outline-none focus:ring-4 focus:ring-accent-line/12" />
+      <p className="text-[0.8125rem] text-ink-3">Goes with the feedback for all {count} who were there, once you share.</p>
+      {write.error != null && <ErrorState error={write.error} />}
+    </section>
+  );
+}
+
+/** The child's current goal, met or not, and a new one, without leaving the class (SW-009/010). */
+function GoalLine({ studentId, name, goals, resources }: { studentId: string; name: string; goals: P.SessionGoal[];
+  resources: { id: string; title: string }[] }) {
+  const { session } = useSession();
+  const qc = useQueryClient();
+  const [text, setText] = React.useState('');
+  const [res, setRes] = React.useState('');
+  const [said, setSaid] = React.useState<string | null>(null);
+  const write = useMutation({
+    mutationFn: (v: { sql: string; params: unknown[]; said: string }) => runAs(session, q => q(v.sql, v.params)).then(() => v.said),
+    onSuccess: s => { setSaid(s); setText(''); setRes(''); qc.invalidateQueries({ queryKey: ['db'] }); },
+  });
+  return (
+    <div className="space-y-2 border-t border-line pt-3">
+      <p className="text-[0.8125rem] font-semibold text-ink-2">Goal</p>
+      {goals.map(g => (
+        <div key={g.id} className="flex flex-wrap items-center gap-2 text-[0.9375rem]">
+          <Flag className="size-3.5 text-accent-text" aria-hidden />
+          <span className="min-w-0 flex-1">{g.text}{g.status === 'proposed' && <span className="ml-2 text-[0.8125rem] text-caution">{name} suggested it</span>}
+            {g.resource_title && <span className="block text-[0.8125rem] text-ink-3">Practise with: {g.resource_title}</span>}</span>
+          {g.status === 'proposed' && <Button size="sm" onClick={() => write.mutate({ sql: P.SET_GOAL, params: [g.id, 'agreed', null], said: 'Goal agreed.' })}>Agree</Button>}
+          {g.status === 'agreed' && <Button size="sm" onClick={() => write.mutate({ sql: P.SET_GOAL, params: [g.id, 'achieved', null], said: `Goal met. Well done, ${name}.` })}>
+            <CheckCircle2 className="size-4" aria-hidden /> Goal met</Button>}
+          {!g.resource_id && resources.length > 0 && (
+            <select aria-label={`Material for “${g.text}”`} value="" onChange={e => e.target.value &&
+              write.mutate({ sql: P.SET_GOAL_LINKS, params: [g.id, g.skill_id, e.target.value], said: 'Material linked to the goal.' })}
+              className="h-9 max-w-full rounded-[var(--radius-md)] border border-line-strong bg-surface px-2 text-[0.8125rem]">
+              <option value="">Link material…</option>
+              {resources.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}
+            </select>
+          )}
+        </div>
+      ))}
+      {goals.length < 2 && (
+        <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (text.trim().length >= 3)
+          write.mutate({ sql: P.ADD_GOAL, params: [studentId, text, 'agreed', null, res || null], said: 'New goal set. The family can see it.' }); }}>
+          <Input aria-label={`A new goal for ${name}`} placeholder={goals.length ? 'Another goal (optional)' : `A goal for ${name}`} maxLength={200}
+                 value={text} onChange={e => setText(e.target.value)} className="h-10 min-w-0 flex-1 basis-48 text-[0.875rem]" />
+          {resources.length > 0 && text.trim().length >= 3 && (
+            <select aria-label="Material to practise with" value={res} onChange={e => setRes(e.target.value)}
+              className="h-10 rounded-[var(--radius-md)] border border-line-strong bg-surface px-2 text-[0.8125rem]">
+              <option value="">No material</option>
+              {resources.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}
+            </select>
+          )}
+          <Button type="submit" disabled={text.trim().length < 3} loading={write.isPending}>Set goal</Button>
+        </form>
+      )}
+      {said && <StatusLine title={said} />}
+      {write.error != null && <ErrorState error={write.error} />}
+    </div>
   );
 }
 
@@ -324,13 +442,13 @@ function ClassSettings({ classId, chips, depthRow }: { classId: string; chips: P
         {write.error != null && <ErrorState error={write.error} />}
         <fieldset>
           <legend className="mb-1 text-[0.875rem] font-semibold">How much to track</legend>
-          <p className="mb-2 text-[0.8125rem] text-ink-3">The default for {ages} is {P.DEPTHS.find(d => d.key === depthRow?.default_depth)?.label.toLowerCase()}.</p>
+          <p className="mb-2 text-[0.8125rem] text-ink-3">The default for {ages} is {P.DEPTHS.find(d => d.key === depthRow?.default_depth)?.label}. Reminders to give feedback follow the choice.</p>
           <div className="space-y-1">
             {P.DEPTHS.map(d => (
               <label key={d.key} className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
                 <input type="radio" name="depth" className="mt-1 size-4 accent-[var(--color-accent)]" checked={depthRow?.depth === d.key}
                   onChange={() => write.mutate({ sql: P.SET_CLASS_DEPTH, params: [classId, d.key === depthRow?.default_depth ? null : d.key] })} />
-                <span><span className="block text-[0.9375rem] font-medium">{d.label}</span><span className="block text-[0.8125rem] text-ink-3">{d.hint}</span></span>
+                <span><span className="block text-[0.9375rem] font-medium">{d.label}</span><span className="block text-[0.8125rem] text-ink-3">{d.hint} {d.pace}.</span></span>
               </label>
             ))}
           </div>

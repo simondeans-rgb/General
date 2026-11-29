@@ -15,6 +15,7 @@ import { Button, Field, Input, Notice, Skeleton, ErrorState, SectionHead, ViewTa
 import { clashPairs, otherLine } from '@/lib/clash';
 import { checkAppCache, readiness, type Readiness } from '@/lib/offline/ready';
 import { RecordSheet } from '@/components/app/record-sheet';
+import { FeedbackToFinish } from '@/components/app/feedback-to-finish';
 import { medicalLine } from '@/components/app/medical-brief';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { runAs, readAs } from '@/lib/db/client';
@@ -129,6 +130,7 @@ export default function TeachToday() {
                 </section>
               )}
               {!regOnly && <AfterClass done={finished} upcoming={next} />}
+              {!regOnly && <FeedbackToFinish />}
             </div>
 
             <div className="min-w-0 space-y-10">
