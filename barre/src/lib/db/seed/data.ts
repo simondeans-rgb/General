@@ -441,6 +441,9 @@ update class_session set status = 'cancelled',
        cancel_reason = 'Teacher unwell — this week only'
  where id = (select id from class_session
               where starts_at between now() + interval '1 day' and now() + interval '6 days'
+                -- Not Priya's or Marcus's: Priya covering Marcus's next class next to
+                -- her own is the demo's clash, whatever day the demo is built.
+                and class_id not in (select id from class where teacher_id in ('${STAFF.priya}', '${STAFF.marcus}'))
               order by starts_at limit 1);`);
   push(`
 update class_session set teacher_id = '${STAFF.priya}'

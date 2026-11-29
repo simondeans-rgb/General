@@ -494,3 +494,21 @@ describe('SW-022 a personalised term summary', () => {
     });
   });
 });
+
+describe('a teacher’s private note (0084)', () => {
+  it('nobody signed in can read it back — not the family, the student or staff — while shared feedback still reads', async () => {
+    const { asUser: as2, USERS: U, expectRejected: rej } = await import('./helpers');
+    await as2(U.guardianA, async (q, svc) => {
+      const [n] = await svc(`select f.id from feedback_note f join student s on s.id = f.student_id
+          where s.family_id = (select family_id from guardian where user_id = $1 limit 1) and f.shared_at is not null
+            and f.deleted_at is null limit 1`, [U.guardianA]);
+      await svc(`update feedback_note set private_note = 'Staff only: talk to mum about fees' where id = $1`, [n.id]);
+      expect(await q(`select headline from feedback_note where id = $1`, [n.id])).toHaveLength(1);
+      expect(await rej(() => q(`select private_note from feedback_note where id = $1`, [n.id]))).toMatch(/permission denied/);
+      expect(await rej(() => q(`select * from feedback_note where id = $1`, [n.id]))).toMatch(/permission denied/);
+    });
+    await as2(U.teacherTap, async q => {
+      expect(await rej(() => q(`select private_note from feedback_note limit 1`))).toMatch(/permission denied/);
+    });
+  });
+});
