@@ -9,6 +9,7 @@ import { Shell } from '@/components/app/shell';
 import { DetailPanel, DetailSection, KeyValue } from '@/components/app/detail-panel';
 import { RecordSheet } from '@/components/app/record-sheet';
 import { InviteLink } from '@/components/app/invite-link';
+import { PlatformAdoption, SchoolUsage } from '@/components/app/adoption';
 import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
@@ -133,6 +134,8 @@ function Schools() {
 
           {selected && <SchoolPanel id={selected} school={d.find(s => s.id === selected)} onClose={() => select(null)} />}
         </div>
+
+        <PlatformAdoption />
       </div>
       {creating && <NewSchoolSheet onClose={() => setCreating(false)} onCreated={id => select(id)} />}
     </Shell>
@@ -235,6 +238,10 @@ function SchoolPanel({ id, school: s, onClose }: { id: string; school?: P.School
           <Usage label="Locations" used={s.locations} cap={s.max_locations} />
           <Usage label="Staff" used={s.staff} cap={s.max_staff} />
         </div>
+      </DetailSection>
+
+      <DetailSection title="Use, week by week">
+        <SchoolUsage id={id} />
       </DetailSection>
 
       <DetailSection title="Owner">
