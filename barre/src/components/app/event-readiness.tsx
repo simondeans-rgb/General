@@ -79,7 +79,7 @@ export function MyEventReadiness({ nameOf }: { nameOf?: (id: string, first: stri
   const events = [...new Map(rows.data.map(r => [r.event_id, r])).values()];
   return (
     <section aria-labelledby="my-ready-h" className="space-y-4">
-      <SectionHead id="my-ready-h" title="Getting ready" meta="What is still needed before each show or event" />
+      <SectionHead id="my-ready-h" title="Getting ready" meta="Before each show" />
       {events.map(ev => (
         <div key={ev.event_id}>
           <p className="font-semibold">{ev.event_title}<span className="font-normal text-ink-3"> · {dateLong(ev.starts_at)}</span></p>

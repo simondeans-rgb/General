@@ -27,7 +27,7 @@ export function RetentionSignals() {
   const open = (rows.data ?? []).filter(r => r.open).length;
   return (
     <section aria-labelledby="r-signals" id="signals" className="scroll-mt-24">
-      <SectionHead id="r-signals" title="Children to check on" meta="Signals, not predictions: each says why it is here" />
+      <SectionHead id="r-signals" title="Children to check on" meta="Signals, not predictions" />
       <FilterTabs label="Show" value={show} onChange={setShow} className="mt-2"
         options={[['open', 'To follow up', open], ['done', 'Followed up', (rows.data?.length ?? 0) - open], ['all', 'All']]} />
       {rows.isLoading && <div className="space-y-3 pt-3">{[0, 1].map(i => <Skeleton key={i} className="h-12" />)}</div>}

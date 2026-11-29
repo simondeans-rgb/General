@@ -52,7 +52,7 @@ function Preview({ p, reenrol }: { p: C.TermPreview; reenrol: boolean }) {
     <div className="space-y-6 text-sm">
       <section aria-labelledby="pv-classes">
         <SectionHead as="h3" id="pv-classes" title={`${p.term.name}: ${copied.length} class${copied.length === 1 ? '' : 'es'}`}
-          meta={reenrol ? `${carried} of ${places} places taken by students carried over` : `${places} places, nobody enrolled yet`} />
+          meta={reenrol ? `${carried} of ${places} places carried over` : `${places} places, nobody enrolled yet`} />
         <ul className="max-h-48 divide-y divide-line overflow-y-auto">
           {p.classes.map(c => (
             <li key={c.id} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
