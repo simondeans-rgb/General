@@ -337,3 +337,11 @@ select f.name as family, g.full_name as parent, g.relationship, g.phone, g.email
  order by f.name, g.is_primary desc, g.full_name`,
   },
 } as const;
+
+/* ── Retention signals and follow-ups (round 6, SW-015, migration 0080) ─── */
+export const RETENTION_SIGNALS = `select * from app.retention_signals(
+  (select id from studio where id in (select app.studio_ids()) limit 1))`;
+/** [student, signal, 'called' | 'emailed' | 'not_needed', note] */
+export const RECORD_FOLLOW_UP = `select app.record_retention_follow_up($1, $2, $3, $4) as id`;
+export const FOLLOW_UP_WORD: Record<string, string> = { called: 'Called', emailed: 'Emailed', not_needed: 'Not needed' };
+export const SIGNAL_WORD: Record<string, string> = { attendance: 'Attendance', not_reenrolled: 'Re-enrolment', overdue: 'Account' };

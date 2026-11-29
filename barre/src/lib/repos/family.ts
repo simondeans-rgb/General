@@ -253,3 +253,9 @@ select p.id, 'RCPT-' || upper(left(md5(p.id::text), 8)) as reference,
   from payment p join family f on f.id = p.family_id join studio st on st.id = p.studio_id
   left join invoice i on i.id = p.invoice_id
  where p.id = $1 and p.deleted_at is null and p.succeeded_at is not null`;
+
+/* ── Round 6: the family's To do (SW-012, migration 0080) ───────────────── */
+export type FamilyAction = { key: string; kind: 'payment' | 'exam_fee' | 'consent' | 'invitation' | 'costume' | 'reenrolment' | 'makeup' | 'form';
+  student_id: string | null; child: string | null; activity: string | null; title: string; detail: string | null;
+  due_on: string | null; amount_minor: string | null; href: string; urgent: boolean };
+export const MY_ACTIONS = `select * from app.my_actions()`;
