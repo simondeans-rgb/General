@@ -92,6 +92,7 @@ create table setup_milestone (
 );
 -- Read and written only through the functions below.
 alter table setup_milestone enable row level security; alter table setup_milestone force row level security;
+grant select, insert, update, delete on setup_milestone to service_role;
 
 create or replace function app.setup_facts(p_studio uuid)
   returns table (key text, sort int, label text, hint text, href text, n int)

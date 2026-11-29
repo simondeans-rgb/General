@@ -66,16 +66,40 @@ describe('teaching handover for cover (SW-026)', () => {
     });
   });
 
-  it('a session without cover has no handover; cover taken away ends the cover teacher’s view', async () => {
+  it('a note left before cover is arranged waits; cover taken away ends the cover teacher’s view', async () => {
     await asUser(USERS.teacherTap, async (q, svc) => {
       const [plain] = await svc(`select id from class_session where class_id = $1 and starts_at > now() + interval '1 day'
                                   and teacher_id is null order by starts_at limit 1`, [CLASS.juniorTap]);
-      expect(await expectRejected(() => q(`select app.set_handover_note($1, 'x')`, [plain.id]))).toMatch(/FORBIDDEN/);
+      await q(`select app.set_handover_note($1, 'Ahead of time')`, [plain.id]);
+      expect((await q(`select * from app.cover_handovers($1)`, [plain.id]))[0]).toMatchObject({ part: 'regular', cover_name: null, note: 'Ahead of time' });
+      expect((await q(`select * from app.cover_handovers()`)).some((r: any) => r.session_id === plain.id)).toBe(false);
+      expect(await expectRejected(() => q(`select app.reply_handover($1, 'x')`, [plain.id]))).toMatch(/FORBIDDEN/);
       const sid = await covered(svc);
       await q(`select app.set_handover_note($1, 'Notes')`, [sid]);
       await svc(`update class_session set teacher_id = null where id = $1`, [sid]);
       await become(svc, USERS.teacherModern);
       expect(await q(`select * from app.cover_handovers($1)`, [sid])).toEqual([]);
+    });
+  });
+
+  it('notes left the old ways (arranging or asking for cover) are kept private too', async () => {
+    await asUser(USERS.admin, async (q, svc) => {
+      const [s] = await svc(`select id from class_session where class_id = $1 and starts_at > now() + interval '1 day'
+                              and status = 'scheduled' and teacher_id is null order by starts_at limit 1`, [CLASS.juniorTap]);
+      const [tom] = await svc(`select id from staff_member where user_id = $1`, [USERS.teacherStreet]);
+      await q(`select app.cover_session($1, $2, null, false, 'Watch the new girl on the left', true)`, [s.id, tom.id]);
+      expect((await svc(`select handover_note from class_session where id = $1`, [s.id]))[0].handover_note).toBeNull();
+      expect((await q(`select note from app.cover_handovers($1)`, [s.id]))[0].note).toBe('Watch the new girl on the left');
+      // A parent with a child in the class reads the session, but not the note.
+      await become(svc, USERS.guardianA);
+      const seen = await q(`select * from class_session where id = $1`, [s.id]);
+      expect(seen.length).toBe(1);
+      expect(JSON.stringify(seen)).not.toContain('new girl');
+      await become(svc, USERS.teacherTap);
+      const [s2] = await svc(`select id from class_session where class_id = $1 and starts_at > now() + interval '1 day'
+                               and status = 'scheduled' and teacher_id is null order by starts_at limit 1`, [CLASS.juniorTap]);
+      await q(`select app.request_cover($1, 'Away', 'Music is on the class page')`, [s2.id]);
+      expect((await q(`select note from app.cover_handovers($1)`, [s2.id]))[0].note).toBe('Music is on the class page');
     });
   });
 });

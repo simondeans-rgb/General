@@ -8,6 +8,7 @@ import { TeacherWeek } from '@/components/app/teacher-week';
 import { CrossSchoolAgenda, useStaffSchools } from '@/components/app/cross-school-agenda';
 import { downloadIcs } from '@/lib/ics';
 import { RehearsalList } from '@/components/app/rehearsals';
+import { HandoverList } from '@/components/app/handover';
 import { Shell } from '@/components/app/shell';
 import { useRows } from '@/lib/query';
 import { useSession } from '@/lib/auth/session';
@@ -129,6 +130,7 @@ export default function TeachToday() {
                 </section>
               )}
               {!regOnly && <AfterClass done={finished} upcoming={next} />}
+              <HandoverList />
             </div>
 
             <div className="min-w-0 space-y-10">
