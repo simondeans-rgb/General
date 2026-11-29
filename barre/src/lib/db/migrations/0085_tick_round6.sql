@@ -62,3 +62,9 @@ begin
                             'offers_expired', offers, 'moves', moves, 'retention', ret,
                             'register_reminders', regs, 'exam_fee_reminders', exams, 'feedback_reminders', fb, 'actions', acts, 'at', now());
 end $$;
+
+-- Whether a child is on a session's register is only asked by the feedback
+-- functions (0049, 0078), which run as the database. Signed-in users could
+-- call it with any ids and learn whether a child of another school was
+-- booked into a class (found by the isolation test, SW-001).
+revoke execute on function app.session_has_student(uuid, uuid) from public, anon, authenticated;
