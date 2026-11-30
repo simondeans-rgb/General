@@ -61,6 +61,10 @@ function writePick(p: Pick | null) {
 
 const ORDER: Role[] = ['owner', 'admin', 'teacher', 'guardian', 'student'];
 
+// Before anything renders: a screen's first reads run in effects that fire
+// before this provider's own, and must already carry the token.
+setHostedAuth({ token: currentToken });
+
 export function HostedSessionProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = React.useState<Me | null>(null);
   const [loaded, setLoaded] = React.useState(false);

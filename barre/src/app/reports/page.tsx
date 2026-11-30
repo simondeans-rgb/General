@@ -230,7 +230,7 @@ function Retention({ loc, locName }: { loc: string | null; locName?: string }) {
   const current = termId || terms.data?.find(t => String(t.starts_on).slice(0, 10) <= today)?.id || terms.data?.[0]?.id || '';
   const [by, setBy] = React.useState<'class' | 'style' | 'age'>('class');
   // At a location: the classes there, and imported classes matched to them by name.
-  const sum = useRow<R.RetentionSummary>(['retention', current, loc], loc ? R.RETENTION_SUMMARY_AT : R.RETENTION_SUMMARY, loc ? [current, loc] : [current]);
+  const sum = useRow<R.RetentionSummary>(['retention', current, loc], loc ? R.RETENTION_SUMMARY_AT : R.RETENTION_SUMMARY, loc ? [current, loc] : [current], { enabled: !!current });
   const rows = useRows<R.RetentionRow>(['retention-by', current, by, loc], loc ? R.RETENTION_BY_AT : R.RETENTION_BY,
     loc ? [current, by, loc] : [current, by], { enabled: !!current });
   const lapsed = useRows<R.LapsedRow>(['lapsed', current, loc], loc ? R.LAPSED_AT : R.LAPSED, loc ? [current, loc] : [current], { enabled: !!current });
