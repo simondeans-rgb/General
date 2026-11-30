@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { Providers } from './providers';
 import { THEME_COLOR } from '@/lib/swayvo-logo';
+import { HOSTED } from '@/lib/db/mode';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
@@ -37,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Starts the in-browser database downloading while the page is still
             being read, before the app's own JavaScript has arrived (not on the
             marketing page). An async script: React puts it in the head. */}
-        <script async src={`${BASE}/db-preload.js`} data-barre-preload="" data-base={BASE} />
+        {!HOSTED && <script async src={`${BASE}/db-preload.js`} data-barre-preload="" data-base={BASE} />}
       </body>
     </html>
   );

@@ -4,6 +4,7 @@ import { SwayvoLogo } from './swayvo';
 import * as React from 'react';
 import { getDb, onBootProgress, type BootPhase, type BootProgress } from '@/lib/db/client';
 import { Beats, ErrorState } from '@/components/ui';
+import { HOSTED } from '@/lib/db/mode';
 
 /* The stages a first visit goes through, in order, as the database reports
    them (lib/db/client.ts). A return visit only has "starting". */
@@ -32,6 +33,12 @@ function timeLeft(s: number | null, phase: BootPhase): string | null {
 }
 
 export function DatabaseGate({ children }: { children: React.ReactNode }) {
+  // Hosted: the database is on the server; there is nothing to start here.
+  if (HOSTED) return <>{children}</>;
+  return <BrowserDatabaseGate>{children}</BrowserDatabaseGate>;
+}
+
+function BrowserDatabaseGate({ children }: { children: React.ReactNode }) {
   const [p, setP] = React.useState<BootProgress | null>(null);
   const [state, setState] = React.useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = React.useState<unknown>(null);

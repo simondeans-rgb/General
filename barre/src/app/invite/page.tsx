@@ -9,6 +9,8 @@ import { useSession, type Role } from '@/lib/auth/session';
 import { SwayvoLogo } from '@/components/app/swayvo';
 import { useSchoolTheme } from '@/components/app/brand';
 import { Button, ErrorState, Field, Input, Notice, Skeleton } from '@/components/ui';
+import { HOSTED } from '@/lib/db/mode';
+import { rememberNext } from '@/lib/auth/next';
 
 type Preview = { studio_name: string; role: Role; email: string; full_name: string | null;
   family_name: string | null; student_name: string | null; state: string;
@@ -41,7 +43,9 @@ export default function InvitePage() {
 function Invite() {
   const token = useSearchParams().get('token') ?? '';
   const router = useRouter();
-  const { signIn } = useSession();
+  const { signIn, session, hosted, loaded } = useSession();
+  // Hosted: accepting needs a real sign-in first (with the invited email).
+  const needsSignIn = HOSTED && loaded && !session && !hosted?.unlinked;
   const preview = useQuery({
     queryKey: ['invite-preview', token],
     queryFn: () => readAs<Preview>(null, `select * from app.invitation_preview($1)`, [token]),
@@ -55,13 +59,20 @@ function Invite() {
 
   const accept = useMutation({
     mutationFn: async () => {
+      if (HOSTED) {
+        // Who accepts is whoever the server verifies; the session here is only a placeholder.
+        const rows = await runAs(session ?? { userId: '', role: 'authenticated' },
+          q => q<{ role: Role }>(`select * from app.accept_invitation($1, $2)`, [token, name.trim()]));
+        await hosted?.refresh();
+        return { me: '', role: rows[0]!.role };
+      }
       const me = crypto.randomUUID();
       const rows = await runAs({ userId: me, role: 'authenticated' },
         q => q<{ role: Role }>(`select * from app.accept_invitation($1, $2)`, [token, name.trim()]));
       return { me, role: rows[0]!.role };
     },
     onSuccess: ({ me, role }) => {
-      signIn({ userId: me, role, name: name.trim() });
+      if (!HOSTED) signIn({ userId: me, role, name: name.trim() });
       router.replace(HOME[role] ?? '/');
     },
   });
@@ -98,12 +109,20 @@ function Invite() {
                 </p>
               )}
               {accept.error && <ErrorState error={accept.error} />}
-              <Button variant="primary" size="lg" className="w-full" loading={accept.isPending}
-                      disabled={name.trim().length < 2} onClick={() => accept.mutate()}>
-                Accept and join
-              </Button>
+              {needsSignIn ? (
+                <Button variant="primary" size="lg" className="w-full"
+                        onClick={() => { rememberNext(`/invite?token=${encodeURIComponent(token)}`); router.push('/signin'); }}>
+                  Sign in with {p.email} to accept
+                </Button>
+              ) : (
+                <Button variant="primary" size="lg" className="w-full" loading={accept.isPending}
+                        disabled={name.trim().length < 2 || (HOSTED && !loaded)} onClick={() => accept.mutate()}>
+                  Accept and join
+                </Button>
+              )}
               <p className="text-center text-[0.8125rem] text-ink-3">
-                Demo: no password is needed here. In the live service you create your login first.
+                {HOSTED ? 'Sign in with the email the invitation was sent to: no other address can accept it.'
+                        : 'Demo: no password is needed here. In the live service you create your login first.'}
               </p>
             </div>
           </>

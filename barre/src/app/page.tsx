@@ -5,16 +5,31 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { PERSONA_GROUPS, useSession, type Persona } from '@/lib/auth/session';
 import { ROLE_HOME } from '@/components/app/shell';
-import { SwayvoLogo } from '@/components/app/swayvo';
 import { useSchoolTheme } from '@/components/app/brand';
-import { SWAYVO } from '@/lib/swayvo-logo';
+import { SignInBrand } from '@/components/app/sign-in-brand';
+import { HOSTED } from '@/lib/db/mode';
 
 /**
  * The first screen. Swayvo at full volume once — Count blue, the count, the
  * tagline — then a white sheet with the people you can be. It stands in for
  * real sign-in (R-001): the permissions behind each person are real.
  */
-export default function SignIn() {
+export default function Home() {
+  return HOSTED ? <HostedHome /> : <SignIn />;
+}
+
+/** Hosted: real sign-in lives at /signin; a signed-in person goes home. */
+function HostedHome() {
+  const { session, loaded } = useSession();
+  const router = useRouter();
+  React.useEffect(() => {
+    if (!loaded) return;
+    router.replace(!session ? '/signin' : session.platform && !session.support ? '/platform' : ROLE_HOME[session.role]);
+  }, [loaded, session, router]);
+  return <main id="main" className="min-h-dvh bg-surface" aria-busy="true" />;
+}
+
+function SignIn() {
   const { signIn, session, loaded } = useSession();
   const router = useRouter();
   // This page is Swayvo's own, whatever school the last person belonged to.
@@ -24,21 +39,7 @@ export default function SignIn() {
 
   return (
     <main id="main" className="min-h-dvh bg-surface lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      {/* Brand side: Count blue, white logo, peach downbeat. */}
-      <section aria-labelledby="tagline" style={{ background: SWAYVO.blue, color: SWAYVO.white }}
-        className="flex flex-col px-6 pb-8 pt-8 sm:px-10 lg:sticky lg:top-0 lg:h-dvh lg:px-14 lg:pb-14 lg:pt-12">
-        <h1><SwayvoLogo tone="white" className="h-8 lg:h-10" /></h1>
-        <div className="mt-10 lg:mt-auto">
-          <p id="tagline" className="font-display text-[2.75rem] font-[850] leading-[0.92] tracking-[-0.02em] [font-stretch:112%] sm:text-[3.5rem] lg:text-[4.5rem]">
-            Five, six, seven, <span style={{ color: SWAYVO.peach }}>eight.</span>
-          </p>
-          <Count />
-          <p className="font-display text-[1.25rem] font-[800] leading-tight [font-stretch:112%] lg:text-[1.5rem]">More time for dance.</p>
-          <p className="mt-2 max-w-md text-[0.9375rem] leading-relaxed text-white/85">
-            Classes, registers, payments, messages and progress for dance schools.
-          </p>
-        </div>
-      </section>
+      <SignInBrand />
 
       {/* The picker: who to be. */}
       <section aria-labelledby="pick-h" className="-mt-4 rounded-t-[20px] bg-surface px-5 pb-12 pt-7 sm:px-10 lg:mt-0 lg:rounded-none lg:px-16 lg:pt-14">
@@ -96,18 +97,5 @@ export default function SignIn() {
         </div>
       </section>
     </main>
-  );
-}
-
-/** The eight-count, drawn large: peach downbeat, beat five lifted. */
-function Count() {
-  const h = [100, 40, 40, 40, 72, 40, 40, 40];
-  return (
-    <div aria-hidden className="my-7 flex h-14 items-end gap-1.5 lg:my-9 lg:h-[72px]">
-      {h.map((v, i) => (
-        <span key={i} className="block w-3 rounded-[2px] lg:w-3.5"
-          style={{ height: `${v}%`, marginLeft: i === 4 ? 8 : 0, background: i === 0 ? SWAYVO.peach : 'rgb(255 255 255 / 0.32)' }} />
-      ))}
-    </div>
   );
 }

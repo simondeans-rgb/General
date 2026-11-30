@@ -8,6 +8,7 @@ import { PERSONA_GROUPS, useSession, type Persona } from '@/lib/auth/session';
 import { Button } from '@/components/ui';
 import { initials } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { HOSTED } from '@/lib/db/mode';
 
 const ROLE_HOME = { owner: '/today', admin: '/today', teacher: '/teach',
                     guardian: '/family', student: '/learn', platform: '/platform' } as const;
@@ -63,7 +64,7 @@ export function PersonSwitcher({ className, label }: { className?: string; label
       <button
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        aria-label={`Signed in as ${session.name}. Switch to another person.`}
+        aria-label={HOSTED ? `Signed in as ${session.name}. Account and sign out.` : `Signed in as ${session.name}. Switch to another person.`}
         className={cn(
           'grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-[0.8125rem] font-semibold',
           'text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink',
@@ -85,12 +86,18 @@ export function PersonSwitcher({ className, label }: { className?: string; label
                        rounded-t-[var(--radius-xl)] border border-line bg-surface
                        p-4 pb-safe shadow-lg outline-none sm:rounded-[var(--radius-xl)]"
           >
+            {HOSTED ? (<>
+            {/* Hosted: a real sign-in, so there is nobody else to switch to. */}
+            <h2 id="switch-title" className="font-display text-[1.375rem] font-[800] leading-tight [font-stretch:112%]">{session.name}</h2>
+            <p className="mb-4 mt-1 text-[0.8438rem] text-ink-3">Signing out here signs you out on every device.</p>
+            </>) : (<>
             <h2 id="switch-title" className="font-display text-[1.375rem] font-[800] leading-tight [font-stretch:112%]">Switch person</h2>
             <p className="mb-4 mt-1 text-[0.8438rem] text-ink-3">
               What each person can read is decided by the database, not by this menu.
             </p>
+            </>)}
 
-            {PERSONA_GROUPS().map(g => (
+            {!HOSTED && PERSONA_GROUPS().map(g => (
             <section key={g.title} className="mb-5">
             <h3 className="section-title border-b-2 border-ink pb-1.5">{g.title}</h3>
             <ul className="divide-y divide-line">
