@@ -63,7 +63,7 @@ function Register() {
     `select cs.id, cs.class_id, c.name, cs.starts_at, cs.ends_at, cs.status,
             ds.name as style, ds.colour, r.name as room, l.name as location,
             app.class_enrolled_count(c.id) as enrolled, c.capacity, 0 as trials, 0 as marked,
-            cs.register_closed_at, cs.notes
+            cs.register_closed_at, app.session_notes(cs.id) as notes
        from class_session cs join class c on c.id = cs.class_id
        left join dance_style ds on ds.id = c.dance_style_id
        left join room r on r.id = c.room_id
