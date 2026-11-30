@@ -100,6 +100,15 @@ export const SEND_DIRECT = `
 insert into communication (studio_id, kind, channel, family_id, subject, body)
 select studio_id, 'direct', 'in_app', id, nullif(btrim($2), ''), btrim($3) from family where id = $1
 returning id`;
+/** One message to each of several families, as one statement: either every
+ *  family gets theirs or none does, so a retry never sends twice (UR-46).
+ *  $1 is [{ family_id, subject, body }]. */
+export const SEND_DIRECT_MANY = `
+insert into communication (studio_id, kind, channel, family_id, subject, body)
+select f.studio_id, 'direct', 'in_app', f.id, nullif(btrim(m.subject), ''), btrim(m.body)
+  from jsonb_to_recordset($1::jsonb) as m(family_id uuid, subject text, body text)
+  join family f on f.id = m.family_id
+returning id`;
 /** The office answering one message in a family's conversation. A reply to
  *  a guardian's own message stays between that guardian and the office
  *  (UR-17); $3 is the message answered. */

@@ -69,27 +69,19 @@ export function FirstTimetable({ onDone }: { onDone?: () => void }) {
     : (() => { const bad = filled.find(rowProblem); return bad ? `“${bad.name || 'A class'}” needs ${rowProblem(bad)}.` : null; })();
 
   const save = useMutation({
+    // One call: the place, term, style and every class land together, or none
+    // of them does, so trying again never adds a second first location (0089).
     mutationFn: () => runAs(session, async q => {
-      const loc = needPlace
-        ? (await q<{ id: string }>(S.CREATE_LOCATION, [place.trim(), '', '', '', '', '']))[0]!.id
-        : locations.data![0]!.id;
-      const term = needTerm
-        ? (await q<{ id: string }>(S.CREATE_TERM, [termName.trim(), termFrom, termTo, 'published']))[0]!.id
-        : termId;
-      const style = needStyle
-        ? (await q<{ id: string }>(S.CREATE_STYLE, [styleName.trim(), 'violet']))[0]!.id
-        : null;
-      let sessions = 0;
-      for (const r of filled) {
-        const [row] = await q<{ id: string }>(C.CREATE_CLASS, [term,
-          style ?? r.style, null, loc, null, null, r.name.trim(), r.day, r.start,
-          Number(r.minutes), Number(r.places), null, null, toMinor(r.price || '0') ?? 0, true, true, 'public',
-          'term', null, null, '', '', false]);
-        if (!row) throw new Error('A class could not be added to that term.');
-        const [made] = await q<{ made: number }>(C.GENERATE_SESSIONS, [row.id]);
-        sessions += made?.made ?? 0;
-      }
-      return { classes: filled.length, sessions };
+      const [r] = await q<{ classes: number; sessions: number }>(S.CREATE_FIRST_TIMETABLE, [JSON.stringify({
+        place: needPlace ? place.trim() : null,
+        location_id: needPlace ? null : locations.data![0]!.id,
+        term: needTerm ? { name: termName.trim(), from: termFrom, to: termTo } : null,
+        term_id: needTerm ? null : termId,
+        style: needStyle ? styleName.trim() : null,
+        classes: filled.map(c => ({ name: c.name.trim(), day: c.day, start: c.start, minutes: Number(c.minutes),
+          places: Number(c.places), price_minor: toMinor(c.price || '0') ?? 0, style: c.style || null })),
+      })]);
+      return { classes: r?.classes ?? filled.length, sessions: r?.sessions ?? 0 };
     }),
     onSuccess: r => { setDone(r); qc.invalidateQueries({ queryKey: ['db'] }); onDone?.(); },
   });

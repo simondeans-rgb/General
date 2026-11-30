@@ -157,6 +157,11 @@ returning id`;
 
 /** Lay the term's sessions down for a brand new class. */
 export const GENERATE_SESSIONS = `select app.generate_class_sessions($1) as made`;
+/** Create or update a class with its public extras and sessions, as one call
+ *  (0089): $1 the class (null to create), $2 the term, $3 the 22 fields of
+ *  CREATE_CLASS $2…$23 as a JSON array, $4 level note, $5 what to bring,
+ *  $6 whether the time moved (rebuild the timetable). */
+export const SAVE_CLASS = `select * from app.save_class($1::uuid, $2::uuid, $3::jsonb, $4, $5, coalesce($6::boolean, false))`;
 
 /** Rebuild the untouched future sessions after a class moves day or time.
  *  Sessions with a register already taken are left where they are. */

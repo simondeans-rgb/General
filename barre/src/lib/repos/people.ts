@@ -153,6 +153,11 @@ select s.id, s.first_name, s.last_name, s.preferred_name, s.date_of_birth, s.pro
   from student s join family f on f.id = s.family_id
  where s.id = $1 and s.deleted_at is null`;
 
+/** CREATE_STUDENT and the family's consent in one call (0089): $1…$9 as
+ *  CREATE_STUDENT, $10 the consent as { kind: true | false }. */
+export const CREATE_STUDENT_WITH_CONSENT = `
+select id from app.create_student_with_consent($1, $2, $3, $4, $5::date, $6, $7, $8::date, $9, coalesce($10::jsonb, '{}'::jsonb))`;
+
 export const CREATE_STUDENT = `
 insert into student (studio_id, family_id, first_name, last_name, preferred_name,
                      date_of_birth, pronouns, school, joined_on, notes, created_by)

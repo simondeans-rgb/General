@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight } from 'lucide-react';
 import { Shell } from '@/components/app/shell';
 import { useRows, useRow } from '@/lib/query';
+import { ONBOARDING_COUNTS } from '@/lib/repos/setup';
 import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
 import { Beats, Button, Skeleton, ErrorState } from '@/components/ui';
@@ -27,50 +28,36 @@ type Step = {
   key: string;
   title: string;
   blurb: string;
-  count: string;          // returns { n } — non-zero means the step is done
   href: string;
   cta: string;
 };
 
 const STEPS: Step[] = [
   { key: 'studio', title: 'Studio details', blurb: 'Name, timezone and how families reach you.',
-    count: `select count(*)::int n from studio where contact_email is not null and deleted_at is null`,
     href: '/studio', cta: 'Studio settings' },
   { key: 'brand', title: 'Your style and brand', blurb: 'Choose Classic or Urban, then add your logo and colours, so the app looks like yours to every family.',
-    count: `select (brand_colour is not null or logo_url is not null)::int n from studio`,
     href: '/account#brand', cta: 'Choose a style' },
   { key: 'privacy', title: 'Privacy notice', blurb: 'A link to your privacy notice, shown wherever families give their details.',
-    count: `select (privacy_notice_url is not null)::int n from studio`,
     href: '/studio', cta: 'Add the link' },
   { key: 'dsl', title: 'Safeguarding lead', blurb: 'Name your Designated Safeguarding Lead (and a deputy if you can), record the contact outside the school (your LADO), and record staff DBS checks. Until a lead is named, concerns come only to you.',
-    count: `select (dsl_user_id is not null)::int n from studio`,
     href: '/safeguarding', cta: 'Name your lead' },
   { key: 'locations', title: 'Locations and rooms', blurb: 'Where classes happen, and which room each uses.',
-    count: `select count(*)::int n from location where deleted_at is null`,
     href: '/studio#places', cta: 'Add a location' },
   { key: 'styles', title: 'Dance styles and levels', blurb: 'Ballet, tap, grades — how you group your teaching.',
-    count: `select count(*)::int n from dance_style where deleted_at is null`,
     href: '/studio#teaching', cta: 'Add styles' },
   { key: 'frameworks', title: 'Skills and feedback phrases', blurb: 'The skills you track for each style, and the quick phrases teachers use after class.',
-    count: `select count(*)::int n from framework_skill where deleted_at is null`,
     href: '/studio#teaching', cta: 'Review skills' },
   { key: 'terms', title: 'Terms', blurb: 'Term dates and half-term breaks, so sessions generate correctly.',
-    count: `select count(*)::int n from term where deleted_at is null`,
     href: '/studio#terms', cta: 'Add a term' },
   { key: 'staff', title: 'Teachers', blurb: 'Who teaches what. They get their own simplified app.',
-    count: `select count(*)::int n from staff_member where deleted_at is null`,
     href: '/people', cta: 'Add teachers' },
   { key: 'classes', title: 'Classes', blurb: 'Day, time, capacity and price. Sessions are generated for you.',
-    count: `select count(*)::int n from class where deleted_at is null`,
     href: '/onboarding#ob-timetable', cta: 'Create classes' },
   { key: 'families', title: 'Families', blurb: 'Import a spreadsheet you already keep, or add families one by one. Then invite them to the app.',
-    count: `select count(*)::int n from family where deleted_at is null`,
     href: '/people?import=1', cta: 'Import or add families' },
   { key: 'discounts', title: 'Prices and discounts', blurb: 'Sibling and multi-class discounts, bursaries, class packs for drop-ins, and whether families pay before they book.',
-    count: `select count(*)::int n from discount_rule where enabled and deleted_at is null`,
     href: '/studio#money', cta: 'Set discounts' },
   { key: 'payments', title: 'Term billing', blurb: 'Raise every family’s invoice for the term (or month) in one run, check them, then send. Card payments start once Stripe is connected on a hosted deployment.',
-    count: `select count(*)::int n from billing_run`,
     href: '/billing', cta: 'Run term billing' },
 ];
 
@@ -82,7 +69,7 @@ const ADVANCED_STEPS = new Set(['discounts', 'payments']);
 export default function Onboarding() {
   const { session } = useSession();
   const rows = useRows<{ key: string; n: number }>(['onboarding'],
-    STEPS.map(s => `select '${s.key}' as key, n from (${s.count}) x`).join('\nunion all\n'));
+    ONBOARDING_COUNTS);
   // The getting-started checklist (SW-013): checked facts, kept by the
   // database so the platform can see how far each school has got.
   const checklist = useRows<CheckItem>(['setup-checklist'], `select * from app.setup_checklist()`);

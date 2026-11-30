@@ -9,7 +9,7 @@ import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
 import { Button, Field, Input, Notice, Skeleton, StatusLine } from '@/components/ui';
-import { SEND_DIRECT } from '@/lib/repos/inbox';
+import { SEND_DIRECT_MANY } from '@/lib/repos/inbox';
 import * as H from '@/lib/repos/office';
 import { dateShort } from '@/lib/format';
 
@@ -36,7 +36,7 @@ export function BulkMessageSheet({ families, filterLabel, onClose }: {
   const [sent, setSent] = React.useState<number | null>(null);
   const send = useMutation({
     mutationFn: () => runAs(session, async q => {
-      for (const f of families) await q(SEND_DIRECT, [f.id, merge(subject, f.name), merge(body, f.name)]);
+      await q(SEND_DIRECT_MANY, [JSON.stringify(families.map(f => ({ family_id: f.id, subject: merge(subject, f.name), body: merge(body, f.name) })))]);
       return families.length;
     }),
     onSuccess: n => { setSent(n); qc.invalidateQueries({ queryKey: ['db'] }); },

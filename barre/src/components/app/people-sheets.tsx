@@ -1,7 +1,7 @@
 'use client';
 import { StaffChecks, RaiseConcernSheet } from '@/components/app/safeguarding';
 import { InitialConsents } from '@/components/app/consents';
-import { SET_CONSENT, type ConsentKind } from '@/lib/repos/consent';
+import { type ConsentKind } from '@/lib/repos/consent';
 import { GuardianAccessFields, OfficeCollection } from '@/components/app/family-care';
 
 import * as React from 'react';
@@ -153,8 +153,8 @@ export function StudentSheet({ familyId, familyName, row, onClose }: {
   const qc = useQueryClient();
   const create = useMutation({
     mutationFn: (params: unknown[]) => runAs(session, async q => {
-      const [r] = await q<{ id: string }>(P.CREATE_STUDENT, params);
-      for (const [k, v] of Object.entries(consent)) await q(SET_CONSENT, [r!.id, k, v, 'Recorded when the child was added', false]);
+      const [r] = await q<{ id: string }>(P.CREATE_STUDENT_WITH_CONSENT, [...params, JSON.stringify(consent)]);
+      if (!r) throw new Error('You cannot add a child to that family.');
     }).then(() => refreshAfterWrite(qc)),
     onSuccess: () => { announceSaved(`Added ${first.trim()} ${last.trim()}`); onClose(); },
   });
