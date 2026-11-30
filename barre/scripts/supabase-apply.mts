@@ -7,6 +7,7 @@
  *   DATABASE_URL=… npx tsx scripts/supabase-apply.mts --dry-run    list it, change nothing
  *   DATABASE_URL=… npx tsx scripts/supabase-apply.mts --print      print it as SQL instead
  *   npx tsx scripts/supabase-apply.mts --print --after 0087        print without a database
+ *   npx tsx scripts/supabase-apply.mts --print --baseline 0087     the same, recording 0001 … 0087 too
  *
  * A database loaded from supabase/sql (the SQL Editor route) before this
  * table existed has no record of what it holds. Say which migration it was
@@ -56,8 +57,9 @@ const wrap = (f: string) => `-- ── ${f}\nbegin;\n${readFileSync(join(dir, f)
 
 async function applied(c: pg.Client | null): Promise<Set<string>> {
   if (!c) {
-    if (!after) throw new Error('--print without DATABASE_URL needs --after <migration number>');
-    return new Set(upTo(after));
+    const from = after ?? baseline;
+    if (!from) throw new Error('--print without DATABASE_URL needs --after (or --baseline) <migration number>');
+    return new Set(upTo(from));
   }
   const { rows: [has] } = await c.query(`select to_regclass('app.schema_migrations') as t, to_regclass('public.user_account') as u`);
   const done = new Set<string>(has.t ? (await c.query(`select name from app.schema_migrations`)).rows.map(r => r.name) : []);

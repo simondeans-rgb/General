@@ -7,6 +7,9 @@ project. They are generated — rebuild them after any new migration with:
 node scripts/build-supabase-sql.mjs --seed
 ```
 
+They are for loading a **new, empty** project. A project already loaded gets new migrations with
+`scripts/supabase-apply.mts` (below), never by running these files again.
+
 They have been run in a Supabase-like database (sign-in functions owned by an admin role, run as a non-superuser) and
 load cleanly; the permission checks behave as in the test suite.
 
@@ -35,7 +38,47 @@ for f in supabase/sql/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" 
 Only one thing: Supabase already provides `auth.jwt()`, `auth.uid()` and `auth.role()` (they read the same
 `request.jwt.claims` setting Swayvo uses), so Swayvo's own copies are created only when they are missing.
 
-## Not yet connected
+## New migrations: apply only what is new
 
-Loading the database does not switch the app over: the app still runs its own in-browser database until Part B of
-`docs/operations/HOSTING-SETUP.md` (sign-in, the server data layer, the scheduler) is done.
+A database loaded from these files has every migration up to the files' last one. From migration 0088 on, a hosted
+database records what it has in `app.schema_migrations`, and `scripts/supabase-apply.mts` applies only the
+migrations newer than that, each in its own transaction, recording each one.
+
+**The first time** (staging was loaded from these files at 0087, before the record existed), say so once:
+
+```sh
+DATABASE_URL=<direct connection string, port 5432> npx tsx scripts/supabase-apply.mts --baseline 0087
+```
+
+That records 0001 … 0087 as applied and applies 0088 and 0089. **After that**, whenever a migration is added:
+
+```sh
+DATABASE_URL=… npx tsx scripts/supabase-apply.mts --dry-run   # what is pending
+DATABASE_URL=… npx tsx scripts/supabase-apply.mts             # apply it
+```
+
+**Without a connection string** (the SQL Editor, or the Management API's SQL endpoint), print the pending SQL and
+run that:
+
+```sh
+npx tsx scripts/supabase-apply.mts --print --baseline 0087 > pending.sql   # first time: records 0001–0087, then 0088+
+npx tsx scripts/supabase-apply.mts --print --after 0089 > pending.sql      # later: everything after 0089
+```
+
+Each migration in the printed file is its own `begin … commit` and records itself, and 0088/0089 are written to be
+safe to run twice. Use the direct connection or the session pooler for migrations, not the transaction pooler.
+
+| Migration | What it adds |
+|---|---|
+| 0088 | hosted sign-in: `user_account.auth_user_id`, `app.link_auth_user` and `app.auth_session` (service role only), a guard so nobody links their own account, `app.schema_migrations` |
+| 0089 | saves that must land whole as one call: `app.save_class`, `app.create_first_timetable`, `app.create_student_with_consent` |
+
+## The app
+
+The hosted build (`NEXT_PUBLIC_DATA_MODE=hosted`, deployed to Vercel) uses this database through its own server
+routes; see `docs/operations/HOSTING-SETUP.md`, "Deploying the hosted app to Vercel", for the settings. The
+in-browser demo is unchanged and never touches it.
+
+The same set-up is tested locally by `scripts/hosted-e2e.mts`: an `auth` schema owned by another role with
+Supabase's own `auth.uid()`, these files run as a non-superuser with BYPASSRLS, 0088+ applied with
+`supabase-apply.mts --baseline 0087`, then the hosted app in a browser.

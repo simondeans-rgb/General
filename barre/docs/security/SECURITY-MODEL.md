@@ -7,8 +7,10 @@ still missing before real data. `docs/SECURITY.md` is the shorter design
 summary; where they differ, this document is the more recent.
 
 **Status in one line.** Access control is built and tested in the database.
-Sign-in is not: the demo lets anyone pick a seeded person. Hosting is not
-decided. Nothing here protects real data until production sign-in exists.
+The demo lets anyone pick a seeded person; the **hosted build** (Supabase,
+Vercel) has real sign-in and a server that runs only known statements as the
+verified user (§1a). It is on staging with synthetic data; it protects real
+data only after the items in §8 and the hosting guide's Part C.
 
 ---
 
@@ -43,19 +45,82 @@ commit | rollback
   grants but no user identity, so functions that check "is the caller the
   office" refuse it unless they explicitly allow the scheduler.
 
-**What production needs (hosting decision pending, R-001, R-002).** Replace
-the persona picker with real authentication that issues a signed token whose
-`sub` is the `user_account.id`. On Supabase, PostgREST sets
-`request.jwt.claims` and the `authenticated` / `anon` roles itself, so the
-database side is unchanged. On plain Postgres, a server must verify the token
-and set the claims exactly as above, over a connection that never runs user
-SQL as the owner. Either way the server, not the browser, must hold the
-database connection: in the demo the browser owns its database (PGlite), so
-these controls are demonstrable but not a security boundary. Also needed:
-account recovery, session timeout on shared family devices, a second factor
-for owners and safeguarding leads, rate limits on public forms and sign-in,
-and the provider webhooks (payments, delivery receipts) behind signature
-checks.
+## 1a. Hosted mode: from a browser request to the database
+
+In the hosted build the browser has no database connection and never sends
+SQL. Each statement goes to `POST /api/db` (`src/lib/server/db-route.ts`):
+
+```
+browser   POST /api/db/   Authorization: Bearer <Supabase access token>
+          { mode: 'read' | 'write', hash: <sha256 of the statement, 16 hex>, params: [...], studio?: <uuid> }
+
+server    statement := allowlist[hash]           unknown hash → 400, nothing runs
+          who := verify(token)                   bad / expired / foreign token → 401
+          begin [read only]                      'read' is read only, as in the demo
+            set_config('statement_timeout', 15s)
+            set local role service_role          look-up only
+            account := user_account where auth_user_id = who.authId
+            set_config('request.jwt.claims', { sub: account, role: 'authenticated', studio?, email? }, true)
+            set local role authenticated
+            <statement> with params bound        never interpolated
+          commit (write) | rollback (read)
+```
+
+- **Only known statements.** `src/lib/db/allowlist.generated.ts` maps hash →
+  exact text for every statement in the app (built from the source; see
+  `docs/ARCHITECTURE.md`, "Hosted mode"). Arbitrary SQL would let a caller
+  `reset role` to the connection's privileged role or set their own claims;
+  with an allowlist there is no statement that does either. The allowlist
+  module is imported only by the server route.
+- **Verified identity.** The token must be signed by the project (its JWKS,
+  RS256/ES256 via `jose`; or the legacy HS256 secret), issued by
+  `<project>/auth/v1`, for audience `authenticated`, unexpired (with an `exp`),
+  role `authenticated` and not anonymous. `alg: none`, the anon key, a
+  service-role token, a different project's token, a tampered or expired token
+  are all refused (`tests/hosted-auth.test.ts`). `sub` in the claims is the
+  Swayvo account the server looked up, never anything in the request body
+  (`tests/hosted-route.test.ts`: a forged `sub`, `userId` or `claims` in the
+  body is ignored).
+- **Linking a sign-in to an account** (0088): `app.link_auth_user`, callable
+  only by `service_role`, links a Supabase user on first sign-in when Supabase
+  confirms they control the email (asked of Supabase Auth's `/auth/v1/user`
+  with their own token, not read from the token) and exactly one live,
+  unlinked account has it. Otherwise nothing is linked and the person is asked
+  to get an invitation. A trigger stops anyone setting `auth_user_id` from a
+  signed-in session (people may edit their own `user_account` row).
+- **Unlinked users** run under their own Supabase id, which owns nothing: they
+  see nothing, and can accept an invitation (which creates their account under
+  that id; it is then linked).
+- **No token** is a signed-out visitor, `{ role: 'anon' }`: public pages
+  (`/join`, booking and trial links) keep working through `app.public_*`.
+- **Reads are read only**, exactly as in the demo, so support viewing and
+  suspended schools keep their guarantees.
+- **Errors**: the browser gets the database's sentence ("FORBIDDEN: …",
+  "INVALID: …", row-level security, read-only, constraint messages) and
+  nothing else — no SQL, no detail, no stack. Anything unexpected is "Something
+  went wrong on the server" and is logged server side with the statement's hash.
+- **Limits**: body 2 MB, 64 parameters, 20,000 rows, 900 requests a minute per
+  person (per address when signed out, per server instance), 15 s per
+  statement.
+- **Secrets** stay on the server: `DATABASE_URL`, `SUPABASE_JWT_SECRET`. The
+  browser gets only `NEXT_PUBLIC_SUPABASE_URL` and the anon key (public by
+  design). Checked by searching the built client chunks.
+
+**Threat model, in short.** Attacker in the browser (any signed-in person, or
+anyone): can send any hash and parameters. They can run only the app's own
+statements, as themselves, so RLS and the definer functions decide exactly as
+in the test suite. Stolen token: as good as the session until it expires
+(Supabase default one hour; refresh tokens revocable by "sign out
+everywhere"). Forged token: refused. Compromised server or `DATABASE_URL`:
+full access, as with any backend — keep it in Vercel's encrypted environment
+and rotate on suspicion. Transaction pooler: claims and role are `local` to
+each transaction, so nothing carries between requests on a shared connection.
+
+**Still needed before real data** (R-001, R-002): session timeout on shared
+family devices, a second factor for owners and safeguarding leads, rate limits
+on Supabase Auth itself (its dashboard settings) and on public forms, sign-in
+emails through Postmark, the provider webhooks behind signature checks, and
+the schema-wide revoke of default `public` execute (§8).
 
 ## 2. Row level security and definer functions
 
@@ -220,10 +285,21 @@ Found by the isolation test; each is now covered by it.
 
 ## 8. Known limits
 
-- **Sign-in is not real** (R-001). Until it is, none of this protects real
-  people: anyone can choose any identity in the demo.
+- **Sign-in in the demo is not real** (R-001): anyone can choose any identity
+  there. The hosted build has real sign-in (§1a); real people's data belongs
+  only there.
 - **The browser owns its database** in the demo, so RLS there demonstrates the
-  rules but is not a boundary. Production must keep the database on a server.
+  rules but is not a boundary. The hosted build keeps it on the server.
+- **Hosted writes of several statements** run one transaction per statement;
+  the saves that must land whole are single calls (0089), and the rest are
+  listed in `docs/ARCHITECTURE.md` with what a part-done save leaves.
+- **The allowlist is checked by crawling** the main screens of every role and
+  by static analysis; a statement reached only by an action neither performs
+  and built from a run-time value would be refused in hosted mode (a visible
+  error, not a gap).
+- **Rate limits are per server instance** (in memory). Behind several
+  instances they are a ceiling per instance; a shared limiter (e.g. Upstash)
+  is the upgrade if abuse appears.
 - Functions granted to `anon` by Postgres's default `public` grant still
   exist; in this app signed-out visitors run as `authenticated` without a
   user, and the sweep covers that. On Supabase, `anon` is a real role: revoke

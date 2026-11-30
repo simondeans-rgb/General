@@ -120,9 +120,9 @@ Each step ends with a check that must pass before the next.
 
 | # | Step | Check |
 |---|---|---|
-| B1 | **Server mode.** Drop `output: 'export'`; swap the in-browser database adapter (`src/lib/db/client.ts`) for a server one that runs every query as the signed-in user (same `runAs`/`readAs`); the demo build stays available behind a flag for the sales site. | The full test suite passes; the demo still builds. |
-| B2 | **Database.** Apply all migrations to staging (`supabase db push`); run the full suite against the staging database. | 923+ tests pass against Supabase. |
-| B3 | **Sign-in.** Replace the "pick a person" demo sign-in (`src/lib/auth/session.tsx`) with Supabase Auth: email magic link and password, invitations (schools invite staff and families — the invite flow exists), password reset, sign-out everywhere. Sign-in emails go through Postmark (custom SMTP). | Each role can sign in only to what the permission rules allow; the tenant isolation test passes on staging. |
+| B1 | **Server mode.** ✅ **Built.** `NEXT_PUBLIC_DATA_MODE=hosted` builds a server app (no `output: 'export'`); `readAs`/`runAs` send each statement as a hash to `/api/db`, which runs only allowlisted SQL as the verified user. The demo build is unchanged (the default). See `docs/ARCHITECTURE.md`, "Hosted mode". | ✅ Full suite passes; demo still builds as a static export; hosted build passes the end-to-end check (`scripts/hosted-e2e.mts`). |
+| B2 | **Database.** Staging loaded from `supabase/sql` (done by you). New migrations from now on: `scripts/supabase-apply.mts` (see `supabase/README.md`); 0088 and 0089 are the first. Then run the full suite against staging. | 923+ tests pass against Supabase. |
+| B3 | **Sign-in.** ✅ **Core built:** Supabase Auth with email and password or a magic link (`/signin`), `/api/me` maps the verified sign-in to the Swayvo account, first sign-in links by confirmed email (0088), people no school has are asked to get an invitation, invitations ask for a sign-in first, sign-out everywhere. **Still to do:** password reset and "set a password" screens, sign-in emails through Postmark (custom SMTP, A7), session timeout on shared devices. | ✅ Locally: each role sees only what the rules allow, a stranger sees nothing, forged tokens are refused. On staging: once deployed (below). |
 | B4 | **Files.** Private Storage bucket and signed links (`hostedStorageAdapter`, already written), bucket rules from `docs/SECURITY.md`. | A family can open their class's video; nobody else can; links expire. |
 | B5 | **Scheduler.** `pg_cron` runs `app.tick()` every minute; a scheduled job sends the email/text queue (`scripts/deliver.mts` logic as a server route or Supabase function) and receives delivery receipts. | Reminders, digests and urgent notices arrive on staging; a bounced address shows on the Delivery tab. |
 | B6 | **Parents pay schools (Stripe Connect).** School onboarding to Stripe Express from Settings; Checkout on each invoice charged to the school's account; the webhook route records payments, refunds and disputes (`app.record_provider_event`, already built and tested); payment exceptions fill from real events. | Test-mode card payments, refunds and a dispute reconcile; duplicates are ignored. |
@@ -131,15 +131,53 @@ Each step ends with a check that must pass before the next.
 | B9 | **Monitoring.** Error tracking (Sentry, EU region), uptime checks on `app.<domain>`, alerts to your email/phone; the performance budget test runs against staging weekly. | A forced error and an outage both alert you. |
 | B10 | **Security pass.** Revoke default public execute on internal functions (decision in `SECURITY-MODEL.md`), rate limits on sign-in and public forms, security headers, dependency audit; then book an independent penetration test. | Isolation and permission tests green; pen test findings fixed. |
 
+### Deploying the hosted app to Vercel (B1/B3)
+
+What you do once (A5): import the repository in Vercel and set
+
+- **Root directory:** `barre`  ·  **Framework:** Next.js  ·  **Build command:** `npm run build` (the default)  ·
+  **Install:** `npm ci`  ·  **Node:** 22. Functions run in London (`barre/vercel.json`).
+- **Environment variables** (Settings → Environment Variables; same values for build and runtime):
+
+| Variable | Value | Secret? |
+|---|---|---|
+| `NEXT_PUBLIC_DATA_MODE` | `hosted` | no — without it Vercel would build the demo |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` (Project Settings → API) | no |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the project's **anon / publishable** key (Project Settings → API) | no, public by design |
+| `DATABASE_URL` | the **transaction pooler** connection string, port 6543 (Project Settings → Database → Connection string → Transaction pooler), with the database password | **yes** |
+| `DATABASE_CA_CERT` | optional: the project's SSL certificate (Database → SSL), so the server checks it is talking to Supabase; without it the connection is encrypted but not verified | no |
+| `SUPABASE_JWT_SECRET` | only for an older project that signs with the legacy shared secret (Project Settings → API → JWT secret). New projects use published signing keys and need nothing here | **yes** |
+| `DATABASE_POOL_MAX` | optional, default 3 | no |
+
+Never set `NEXT_PUBLIC_AUTH_TEST_HOOK` or `NEXT_PUBLIC_BASE_PATH` on Vercel (the first is for the local end-to-end
+check; the second is the demo's GitHub Pages sub-path).
+
+In Supabase (Authentication → URL Configuration): **Site URL** `https://staging.<domain>`; **Redirect URLs** add
+`https://staging.<domain>/signin/` (and the Vercel preview address while testing). Authentication → Providers →
+Email: on, "Confirm email" on.
+
+To sign in to staging as a demo person (their emails are made up), give one a real address you own, then use a magic
+link at `/signin` with it:
+
+```sh
+DATABASE_URL=<direct connection string> npx tsx scripts/link-staging-user.mts --staging owner you@example.com
+```
+
+(`owner`, `admin`, `teacher`, `parent`, `student`, `platform`; `you+parent@example.com` style addresses work for
+several.) The first sign-in links your Supabase login to that person.
+
 ### Environment variables
 
 Set in Vercel (server-only unless marked public) and in the Supabase scheduled job:
 
 | Variable | Where | What |
 |---|---|---|
+| `NEXT_PUBLIC_DATA_MODE` | public | `hosted` (the demo build leaves it unset) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public | the Supabase project |
-| `SUPABASE_SERVICE_ROLE_KEY` | server only | for the scheduler and webhooks only |
-| `DATABASE_URL` | server only | direct connection for migrations and jobs |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | for the scheduler and webhooks only (not used yet) |
+| `DATABASE_URL` | server only | the app: the transaction pooler (6543). Migrations and jobs: the direct connection (5432) |
+| `SUPABASE_JWT_SECRET` | server only | legacy projects only: the HS256 signing secret |
+| `DATABASE_CA_CERT` | server only | optional: verify the database's certificate |
 | `NEXT_PUBLIC_PAYMENTS_PROVIDER` | public | `stripe` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` | server only | payments |
 | `DELIVERY_EMAIL=postmark`, `POSTMARK_TOKEN`, `POSTMARK_BROADCAST_TOKEN`, `DELIVERY_FROM` | server only | email |
