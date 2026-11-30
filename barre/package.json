@@ -5,7 +5,7 @@
   "description": "Barre — the operating system for running a dance studio",
   "scripts": {
     "dev": "node scripts/copy-pglite.mjs && next dev",
-    "build": "node scripts/build-migrations.mjs && node scripts/copy-pglite.mjs && next build",
+    "build": "node scripts/build-migrations.mjs && node scripts/prebuild.mjs && next build",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
