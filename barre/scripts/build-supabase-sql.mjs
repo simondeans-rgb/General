@@ -6,8 +6,13 @@
    request.jwt.claims setting Swayvo uses), so Swayvo's copies are created only
    where they are missing. Everything else runs unchanged.
 
-   Usage:  node scripts/build-supabase-sql.mjs [--seed]
-   Output: supabase/sql/NN-schema.sql … and, with --seed, 99-demo-school.sql      */
+   Usage:  node scripts/build-supabase-sql.mjs [--seed] [--out <dir>] [--until <NNNN>]
+   Output: supabase/sql/NN-schema.sql … and, with --seed, 99-demo-school.sql
+           (--out writes them elsewhere, e.g. for the hosted end-to-end check)
+
+   A database loaded from these files already has every migration; record
+   that with scripts/supabase-apply.mts --baseline, and from then on apply
+   new migrations with scripts/supabase-apply.mts (or print them with --print). */
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +20,8 @@ import { execFileSync } from 'node:child_process';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = join(root, 'src/lib/db/migrations');
-const out = join(root, 'supabase/sql');
+const outAt = process.argv.indexOf('--out');
+const out = outAt > 0 ? process.argv[outAt + 1] : join(root, 'supabase/sql');
 const PART_LIMIT = 300_000; // characters per file, comfortable for the SQL Editor
 
 const AUTH_FNS = /create or replace function auth\.(jwt|uid|role)\(\)[\s\S]*?\n\$\$;\n/g;
@@ -36,7 +42,9 @@ do $guard$ begin
 end $guard$;
 `;
 
-const files = readdirSync(dir).filter(f => f.endsWith('.sql')).sort();
+const untilAt = process.argv.indexOf('--until');   // only migrations up to this number (tests)
+const until = untilAt > 0 ? process.argv[untilAt + 1].padStart(4, '0') : null;
+const files = readdirSync(dir).filter(f => f.endsWith('.sql') && (!until || f.slice(0, 4) <= until)).sort();
 const chunks = files.map(f => {
   let sql = readFileSync(join(dir, f), 'utf8');
   if (f.startsWith('0001_')) {
@@ -73,4 +81,4 @@ if (process.argv.includes('--seed')) {
   writeFileSync(join(out, '99-demo-school.sql'),
     `-- Swayvo demo school (synthetic data only). Optional: for staging and demos, never production.\n\nbegin;\n-- Seeding writes across every school table, as a trusted server job would.\nset local role service_role;\n${sql}\ncommit;\n`);
 }
-console.log(`supabase/sql: ${parts.length} schema part(s)${process.argv.includes('--seed') ? ' + demo school' : ''}`);
+console.log(`${outAt > 0 ? out : 'supabase/sql'}: ${parts.length} schema part(s)${process.argv.includes('--seed') ? ' + demo school' : ''}`);
