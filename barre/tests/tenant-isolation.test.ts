@@ -114,6 +114,7 @@ describe('every table, every role of another school (SW-002)', () => {
                             join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'`);
       expect(t.length).toBe(pkExpr.size);
       expect(t.filter((r: any) => !r.relrowsecurity).map((r: any) => r.relname)).toEqual([]);
+      expect(t.filter((r: any) => !r.relforcerowsecurity).map((r: any) => r.relname)).toEqual([]);
     });
   });
 
