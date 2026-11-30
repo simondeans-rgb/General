@@ -91,9 +91,13 @@ const EXAM_FIELDS: typeof FIELDS = [...CHILD_FIELDS,
 type Kind = 'families' | 'classes' | 'balances' | 'invoices' | 'attendance' | 'exams';
 type Tab = 'classes' | 'families' | 'balances' | 'history' | 'invites';
 const HISTORY: Kind[] = ['invoices', 'attendance', 'exams'];
+/* Whole statements, not built at run time: hosted mode runs only SQL it knows (allowlist). */
 const FN: Record<Exclude<Kind, 'balances'>, string> = {
-  families: 'import_families', classes: 'import_classes', invoices: 'import_invoice_history',
-  attendance: 'import_attendance_history', exams: 'import_exam_results',
+  families: `select app.import_families($1::jsonb, $2) r`,
+  classes: `select app.import_classes($1::jsonb, $2) r`,
+  invoices: `select app.import_invoice_history($1::jsonb, $2) r`,
+  attendance: `select app.import_attendance_history($1::jsonb, $2) r`,
+  exams: `select app.import_exam_results($1::jsonb, $2) r`,
 };
 const KINDS: Record<Kind, { title: string; sub: string; fields: typeof FIELDS; unit: [string, string]; template: Record<string, string> }> = {
   families: { title: 'Import families', sub: 'One row per child, from a CSV file.', fields: FIELDS, unit: ['child', 'children'], template: {
@@ -198,7 +202,7 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
       ? (commit ? q<{ r: Check }>(`select app.import_families_reconciled($1::jsonb, $2::jsonb, $3) r`, [JSON.stringify(rows), JSON.stringify(choices), skipInvalid])
                 : q<{ r: Check }>(`select app.import_families_review($1::jsonb) r`, [JSON.stringify(rows)]))
       : kind !== 'balances'
-      ? q<{ r: Check }>(`select app.${FN[kind]}($1::jsonb, $2) r`, [JSON.stringify(rows), commit])
+      ? q<{ r: Check }>(FN[kind], [JSON.stringify(rows), commit])
       : q<{ r: Check }>(`select app.import_opening_balances_reconciled($1::jsonb, $2::date, $3, $4) r`,
           [JSON.stringify(rows), asAt, commit, termBilled ? currentTerm?.id ?? null : null])))[0]!.r,
     onSuccess: (r, commit) => { if (commit) { setDone(r); qc.invalidateQueries({ queryKey: ['db'] }); } else setCheck(r); },
