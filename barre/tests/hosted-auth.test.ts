@@ -24,7 +24,12 @@ beforeAll(async () => {
 describe('asymmetric (JWKS) tokens', () => {
   it('a valid token gives the Supabase user and email', async () => {
     const t = await signRs(keys.privateKey, keys.kid, { sub: SUB, email: 'Hannah@Example.com' });
-    expect(await verify(t)).toEqual({ authId: SUB, email: 'hannah@example.com' });
+    expect(await verify(t)).toEqual({ authId: SUB, email: 'hannah@example.com', sessionId: null });
+  });
+  it('the sign-in session it belongs to comes too, when it has one', async () => {
+    const sid = '5e55e55e-0000-4000-8000-0000000000aa';
+    expect((await verify(await signRs(keys.privateKey, keys.kid, { sub: SUB, session_id: sid.toUpperCase() })))?.sessionId).toBe(sid);
+    expect((await verify(await signRs(keys.privateKey, keys.kid, { sub: SUB, session_id: 'not-a-uuid' })))?.sessionId).toBeNull();
   });
   it('an expired token is nobody', async () => {
     const t = await signRs(keys.privateKey, keys.kid, { sub: SUB }, { expiresIn: Math.floor(Date.now() / 1000) - 60 });
@@ -71,7 +76,7 @@ describe('asymmetric (JWKS) tokens', () => {
 
 describe('legacy shared-secret (HS256) tokens', () => {
   it('a token signed with the project secret is accepted', async () => {
-    expect(await verifyHs(await signHs({ sub: SUB, email: 'a@b.co' }))).toEqual({ authId: SUB, email: 'a@b.co' });
+    expect(await verifyHs(await signHs({ sub: SUB, email: 'a@b.co' }))).toEqual({ authId: SUB, email: 'a@b.co', sessionId: null });
   });
   it('the wrong secret, or no secret configured, is nobody', async () => {
     expect(await verifyHs(await signHs({ sub: SUB }, { secret: 'another-secret-another-secret-another-secret' }))).toBeNull();
