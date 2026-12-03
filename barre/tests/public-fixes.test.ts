@@ -50,7 +50,7 @@ describe('trial safety capture (UR-42)', () => {
   it('a trial booked with an allergy shows it, the second contact and the photo choice on the teacher’s register', async () => {
     await asUser(null, async (q, svc) => {
       const slug = await slugOf(svc);
-      const [slot] = await q(`select * from app.public_trial_sessions($1) order by starts_at limit 1`, [slug]);
+      const [slot] = await q(`select * from app.public_trial_sessions($1) where class_name = 'Pre-School Ballet' order by starts_at limit 1`, [slug]);
       await q(`select app.public_book_trial($1, $2, $3::jsonb)`, [slug, slot.session_id, JSON.stringify(form({
         allergies: 'Peanuts (carries an EpiPen)', medical: 'Mild asthma', emergency_name: 'Asha Patel', emergency_phone: '07700 900222',
         emergency_relationship: 'Grandmother', photo_consent: 'false' }))]);
@@ -75,7 +75,7 @@ describe('trial safety capture (UR-42)', () => {
   it('half an emergency contact is refused; no details is fine', async () => {
     await asUser(null, async (q, svc) => {
       const slug = await slugOf(svc);
-      const [slot] = await q(`select * from app.public_trial_sessions($1) order by starts_at limit 1`, [slug]);
+      const [slot] = await q(`select * from app.public_trial_sessions($1) where class_name = 'Pre-School Ballet' order by starts_at limit 1`, [slug]);
       expect(await expectRejected(() => q(`select app.public_book_trial($1, $2, $3::jsonb)`,
         [slug, slot.session_id, JSON.stringify(form({ contact_email: 'x1@example.com', emergency_name: 'Someone' }))]))).toMatch(/both a name and a phone/);
       await q(`select app.public_book_trial($1, $2, $3::jsonb)`, [slug, slot.session_id, JSON.stringify(form({ contact_email: 'x2@example.com' }))]);

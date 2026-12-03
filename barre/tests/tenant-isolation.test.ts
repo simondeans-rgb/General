@@ -258,6 +258,7 @@ const ANSWERS: Record<string, string> = {
   'app.in_scope(uuid)': 'about the caller’s chosen school',
   'app.wants(uuid,text,text)': 'a yes/no notification preference, default yes; no detail',
   'app.kind_priority(text)': 'constant', 'app.class_band(uuid)': 'an age band label for a class',
+  'app.drop_in_sessions(uuid,integer)': 'the public timetable of bookable drop-in classes (not private ones), the same as /join shows anyone',
   'app.default_class_depth(uuid)': 'a class’s tracking level (Light, Structured, Advanced) from its age band; no personal data',
   'app.student_depth(uuid)': 'the tracking level that applies to a child: one word, no personal data',
   'app.current_term_start(uuid)': 'a term start date, as on the public timetable',
