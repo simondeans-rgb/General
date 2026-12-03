@@ -13,7 +13,12 @@
  * session layer's test hook (a token signed here, verified by the server):
  * the owner's Today loads, a parent sees only their family, a teacher's
  * register loads and marking attendance saves, a stranger sees nothing, and
- * no request from the browser carries SQL.
+ * no request from the browser carries SQL. Files (0092): a teacher adds a
+ * PDF to their class through the real form; the bytes go to a stand-in for
+ * Supabase Storage on the build's Supabase address (port 3702) through a
+ * signed upload URL, never through /api/db; the parent gets a 60-second link
+ * and a stranger gets none. Jobs (0091): the worker route refuses without
+ * CRON_SECRET and runs with it; webhooks without their secrets refuse.
  *
  *   NEXT_PUBLIC_DATA_MODE=hosted NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3702 \
  *     NEXT_PUBLIC_SUPABASE_ANON_KEY=local NEXT_PUBLIC_AUTH_TEST_HOOK=1 npm run build
@@ -27,6 +32,8 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { signHs } from '../tests/hosted-tokens';
@@ -138,10 +145,78 @@ const facts = await withClient(ownerUrl, async c => {
 });
 console.log(`parent's children: ${facts.mine.join(', ')}; register session: ${facts.session ?? 'none open'}`);
 
-// ── 2. The app ──────────────────────────────────────────────────────────────
+// ── 2. A stand-in for Supabase Storage, on the build's Supabase address ─────
+// Only what lib/server/storage-admin.ts and the browser's PUT use. Admin calls
+// must carry the service key; the PUT and the read must carry a token it gave.
+const SERVICE_KEY = 'local-e2e-service-role-key';
+const CRON_SECRET = 'local-e2e-cron-secret-0123456789abcdef';
+const store = new Map<string, { bytes: Buffer; type: string }>();
+const tokens = new Map<string, { key: string; kind: 'up' | 'down'; until: number }>();
+const storeLog: string[] = [];
+const storage = createServer(async (req, res) => {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, x-upsert, cache-control, authorization, apikey',
+                 'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS' };
+  const send = (status: number, body: unknown, type = 'application/json') => {
+    res.writeHead(status, { ...cors, 'content-type': type });
+    res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  };
+  if (req.method === 'OPTIONS') return send(204, '');
+  const url = new URL(req.url ?? '/', SUPA_URL);
+  const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+  const body = Buffer.concat(chunks);
+  storeLog.push(`${req.method} ${url.pathname}`);
+  const admin = req.headers.authorization === `Bearer ${SERVICE_KEY}` && req.headers.apikey === SERVICE_KEY;
+  let m: RegExpExecArray | null;
+  if ((m = /^\/storage\/v1\/object\/upload\/sign\/media\/(.+)$/.exec(url.pathname))) {
+    const key = decodeURIComponent(m[1]!);
+    if (req.method === 'POST') {
+      if (!admin) return send(403, { error: 'not admin' });
+      const t = randomUUID(); tokens.set(t, { key, kind: 'up', until: Date.now() + 7_200_000 });
+      return send(200, { url: `/object/upload/sign/media/${m[1]}?token=${t}` });
+    }
+    if (req.method === 'PUT') {
+      const t = tokens.get(url.searchParams.get('token') ?? '');
+      if (!t || t.kind !== 'up' || t.key !== key || store.has(key)) return send(403, { error: 'bad token' });
+      store.set(key, { bytes: body, type: String(req.headers['content-type'] ?? '') });
+      tokens.delete(url.searchParams.get('token')!);
+      return send(200, { Key: `media/${key}` });
+    }
+  }
+  if ((m = /^\/storage\/v1\/object\/info\/media\/(.+)$/.exec(url.pathname)) && req.method === 'GET') {
+    if (!admin) return send(403, { error: 'not admin' });
+    const o = store.get(decodeURIComponent(m[1]!));
+    return o ? send(200, { size: o.bytes.length, content_type: o.type }) : send(404, { error: 'not found' });
+  }
+  if ((m = /^\/storage\/v1\/object\/sign\/media\/(.+)$/.exec(url.pathname))) {
+    const key = decodeURIComponent(m[1]!);
+    if (req.method === 'POST') {
+      if (!admin) return send(403, { error: 'not admin' });
+      const ttl = Number(JSON.parse(body.toString() || '{}').expiresIn);
+      storeLog.push(`ttl ${ttl}`);
+      const t = randomUUID(); tokens.set(t, { key, kind: 'down', until: Date.now() + ttl * 1000 });
+      return send(200, { signedURL: `/object/sign/media/${m[1]}?token=${t}` });
+    }
+    if (req.method === 'GET') {
+      const t = tokens.get(url.searchParams.get('token') ?? '');
+      const o = store.get(key);
+      if (!t || t.kind !== 'down' || t.key !== key || t.until < Date.now() || !o) return send(400, { error: 'invalid or expired' });
+      return send(200, o.bytes, o.type);
+    }
+  }
+  if (url.pathname === '/storage/v1/object/media' && req.method === 'DELETE') {
+    if (!admin) return send(403, { error: 'not admin' });
+    for (const k of JSON.parse(body.toString()).prefixes ?? []) store.delete(k);
+    return send(200, []);
+  }
+  send(404, { error: 'unknown' });
+});
+await new Promise<void>(r => storage.listen(3702, '127.0.0.1', r));
+
+// ── 3. The app ──────────────────────────────────────────────────────────────
 const server = spawn('npx', ['next', 'start', '-p', '3701', '-H', '127.0.0.1'], {
   cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true,   // its own process group, stopped as one below
-  env: { ...process.env, NEXT_PUBLIC_DATA_MODE: 'hosted', DATABASE_URL: ownerUrl, SUPABASE_JWT_SECRET: SECRET, NODE_ENV: 'production' },
+  env: { ...process.env, NEXT_PUBLIC_DATA_MODE: 'hosted', DATABASE_URL: ownerUrl, SUPABASE_JWT_SECRET: SECRET, NODE_ENV: 'production',
+         SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY, CRON_SECRET },
 });
 let serverLog = '';
 server.stdout.on('data', d => { serverLog += d; });
@@ -238,6 +313,60 @@ try {
     await ctx.close();
   }
 
+  // Files: a teacher adds a PDF to their class with the real form.
+  {
+    const SENIOR_TAP = uid(NS.class, 6);
+    const title = `E2E handout ${Date.now()}`;
+    const { ctx, page } = await as(AUTH.teacher, 'teacher.e2e@example.com');
+    const dbBodies: number[] = [];
+    page.on('request', (r: any) => { if (r.url().includes('/api/db')) dbBodies.push((r.postData() ?? '').length); });
+    await page.goto(`${APP}/class/?id=${SENIOR_TAP}`); await settle(page);
+    await page.getByRole('button', { name: 'Add material' }).first().click();
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(200_000, 0x20), Buffer.from('\n%%EOF\n')]);
+    await page.setInputFiles('#material-file', { name: 'handout.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await page.fill('#material-title', title);
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByText('Shared with', { exact: false }).first().waitFor({ timeout: 20_000 }).catch(() => undefined);
+    const [row] = await withClient(ownerUrl, async c => (await c.query(
+      `select f.object_key, f.bytes is null as no_bytes, f.size_bytes, r.storage_path from resource r
+         join resource_file f on f.resource_id = r.id where r.title = $1`, [title])).rows);
+    check(!!row && row.no_bytes && row.storage_path === `object:${row.object_key}`, 'files: the upload is recorded by key, with no bytes in the database');
+    check(!!row && store.get(row.object_key)?.bytes.length === pdf.length, 'files: the bytes reached the store through a signed upload URL');
+    check(!!row && new RegExp(`^${uid(NS.studio, 1)}/[0-9a-f-]{36}/[0-9a-f-]{36}\\.pdf$`).test(row.object_key), 'files: the key is under the school, and random');
+    check(dbBodies.every(n => n < 20_000), 'files: no file bytes went through /api/db');
+    await ctx.close();
+
+    if (row) {
+      const ask = async (sub: string, email: string) => {
+        const r = await fetch(`${APP}/api/files/download/`, { method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${await token(sub, email)}` },
+          body: JSON.stringify({ path: row.storage_path }) });
+        return { status: r.status, json: await r.json() as { url?: string; expiresIn?: number } };
+      };
+      const parent = await ask(AUTH.parent, 'parent.e2e@example.com');
+      check(parent.status === 200 && parent.json.expiresIn === 60 && storeLog.includes('ttl 60'), 'files: the parent of a child in the class gets a 60-second link');
+      const got = parent.json.url ? await fetch(parent.json.url) : null;
+      check(!!got && got.ok && (await got.arrayBuffer()).byteLength === pdf.length, 'files: the link serves the file');
+      const stranger = await ask(AUTH.stranger, 'stranger@example.com');
+      check(stranger.status === 404 && !stranger.json.url, 'files: a stranger gets no link');
+      const noToken = await fetch(`${APP}/api/files/upload/`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ resource: uid(NS.resource, 1), name: 'x.pdf', type: 'application/pdf', size: 10 }) });
+      check(noToken.status === 401, 'files: no upload URL without signing in');
+    }
+  }
+
+  // Jobs: the worker route needs its secret; webhooks need theirs.
+  {
+    const none = await fetch(`${APP}/api/cron/deliver/`, { method: 'POST' });
+    const wrong = await fetch(`${APP}/api/cron/deliver/`, { method: 'POST', headers: { authorization: 'Bearer nope' } });
+    const right = await fetch(`${APP}/api/cron/deliver/`, { headers: { authorization: `Bearer ${CRON_SECRET}` } });
+    const json = await right.json().catch(() => ({})) as { ok?: boolean };
+    check(none.status === 401 && wrong.status === 401 && right.status === 200 && json.ok === true, 'jobs: the worker route runs only with CRON_SECRET');
+    const stripe = await fetch(`${APP}/api/stripe/webhook/`, { method: 'POST', body: '{}' });
+    const receipt = await fetch(`${APP}/api/delivery/receipt/postmark/`, { method: 'POST', body: '{}' });
+    check(stripe.status === 503 && receipt.status === 503, 'jobs: webhooks without their secrets refuse');
+  }
+
   // Stranger: signed in with Supabase, but no school has them.
   {
     const { ctx, page } = await as(AUTH.stranger, 'stranger@example.com');
@@ -264,6 +393,7 @@ try {
 } finally {
   await browser.close();
   try { process.kill(-server.pid!, 'SIGTERM'); } catch { server.kill('SIGTERM'); }
+  storage.close();
 }
 if (failures) console.log(`\nserver log (tail):\n${serverLog.split('\n').slice(-30).join('\n')}`);
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll hosted checks passed');

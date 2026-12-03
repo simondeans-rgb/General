@@ -31,6 +31,81 @@ DELIVERY_FROM="Northstar Dance <hello@northstar.example>" npx tsx scripts/delive
 
 Without keys the worker only prints what it would send.
 
+## The scheduler (hosted)
+
+Hosted Swayvo needs both halves every minute, on any Vercel plan, so the
+clock is in the database (migration 0091):
+
+| pg_cron job | When | What |
+|---|---|---|
+| `swayvo-tick` | every minute | `select app.tick()` — inside Postgres, nothing leaves it |
+| `swayvo-deliver` | every minute | `select app.cron_deliver()` — pg_net POSTs to `https://<app>/api/cron/deliver/` with `Authorization: Bearer <CRON_SECRET>` |
+| `swayvo-cron-cleanup` | 03:17 daily | keeps `cron.job_run_details` to seven days |
+
+`/api/cron/deliver/` (hosted build only; `lib/server/cron-route.ts`) refuses
+any call without the secret, and refuses everything when `CRON_SECRET` is not
+set (or shorter than 32 characters). Each run drains the queue exactly as
+`scripts/deliver.mts` does — up to 50 messages a claim, each claimed by one
+run only, so overlapping runs never send twice — for up to 25 seconds, then
+deletes objects queued for deletion from the file store. Providers stay
+log-only until their keys are set.
+
+The secret and the address live in **Supabase Vault**, never in a table or a
+migration: `swayvo_cron_secret` (the same value as `CRON_SECRET` in Vercel),
+`swayvo_deliver_url`, and — only while the app is behind Vercel's Deployment
+Protection, as previews are — `swayvo_vercel_bypass` (Vercel's "Protection
+Bypass for Automation" secret, sent as `x-vercel-protection-bypass`). Until
+both of the first two exist, `app.cron_deliver()` does nothing.
+
+Setting it up on a project: `supabase/scheduler.sql` (enable `pg_cron` and
+`pg_net`, store the two secrets, `select app.schedule_jobs();`). Where pg_cron
+is not installed (PGlite, the test databases) migration 0091 schedules
+nothing; `app.schedule_jobs()` can be run again at any time and leaves one of
+each job. `select app.unschedule_jobs();` stops them.
+
+Is it running?
+
+```sql
+select jobname, schedule, active from cron.job order by jobname;
+select j.jobname, d.status, d.return_message, d.start_time
+  from cron.job_run_details d join cron.job j using (jobid)
+ order by d.start_time desc limit 5;                         -- 'succeeded', every minute
+select status_code, left(content, 200), error_msg, created
+  from net._http_response order by created desc limit 5;     -- 200 {"ok":true,…}
+```
+
+**Vercel Cron instead** (Pro plan; Hobby allows one run a day): set
+`CRON_SECRET` and `CRON_RUN_TICK=1` (no pg_cron to run the tick), and add to
+`vercel.json`:
+
+```json
+"crons": [{ "path": "/api/cron/deliver/", "schedule": "* * * * *" }]
+```
+
+Vercel sends `Authorization: Bearer <CRON_SECRET>` itself. Running both is
+harmless (each message is claimed once) but pointless: pick one. It is not in
+`vercel.json` by default because a Hobby project refuses an every-minute cron.
+
+## Delivery receipts
+
+`POST /api/delivery/receipt/<provider>/` (`lib/server/receipt-route.ts`)
+records what the provider says happened through `app.delivery_receipt`
+(idempotent: the same receipt twice changes nothing). Each provider must
+prove the call is theirs; one whose secret is not set is refused (503).
+
+| Provider | Webhook URL | Proof | Secret (Vercel, secret) |
+|---|---|---|---|
+| Postmark | `https://swayvo:<secret>@<app>/api/delivery/receipt/postmark/` (Delivery, Bounce, Spam complaint) | HTTP Basic auth; the password must match | `POSTMARK_WEBHOOK_SECRET` |
+| Resend | `https://<app>/api/delivery/receipt/resend/` (email.delivered, email.bounced, email.complained) | Svix signature, at most 5 minutes old | `RESEND_WEBHOOK_SECRET` (`whsec_…`) |
+| Twilio | the message's status callback `https://<app>/api/delivery/receipt/twilio/` | `X-Twilio-Signature` with the auth token, over the exact URL | `TWILIO_TOKEN` (and `TWILIO_STATUS_CALLBACK_URL` if a proxy changes the address) |
+
+Delivered marks the message delivered; a hard bounce, a refused text or a
+spam complaint marks it bounced and lists it for the office under Delivery
+problems. Soft bounces are ignored (the provider retries).
+
+Note the trailing slash on every route: the app redirects without it, and
+providers do not follow redirects.
+
 ## Rules the queue keeps
 
 - **Retries:** a failure is retried after 1, 4, 9 and 16 minutes; after five
