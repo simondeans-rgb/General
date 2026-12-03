@@ -194,7 +194,7 @@ describe('the scheduler in the database (0091)', () => {
     expect(jobs).toEqual([
       { jobname: 'swayvo-cron-cleanup', schedule: '17 3 * * *', command: expect.stringContaining('cron.job_run_details') },
       { jobname: 'swayvo-deliver', schedule: '* * * * *', command: 'select app.cron_deliver()' },
-      { jobname: 'swayvo-tick', schedule: '* * * * *', command: 'select app.tick()' },
+      { jobname: 'swayvo-tick', schedule: '* * * * *', command: 'set role service_role; select app.tick(); reset role;' },
     ]);
     expect((await commitService(`select app.unschedule_jobs() as n`))[0].n).toBe(3);
   });
