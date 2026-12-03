@@ -10,6 +10,7 @@ import {
   MoreHorizontal, MoreVertical, ChevronDown, FolderOpen, Receipt, BarChart3, Building2, Layers, KeyRound, ShieldCheck, LogOut, FileText, ShieldAlert, CircleHelp, Check,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { HOSTED } from '@/lib/db/mode';
 import { useSession, type Role } from '@/lib/auth/session';
 import { SwayvoLogo, SwayvoIcon } from './swayvo';
 import { SchoolMark, PoweredBy, useSchoolTheme, logoFor } from './brand';
@@ -61,7 +62,9 @@ const OFFICE_NAV: NavItem[] = [
           { href: '/safeguarding', label: 'Safeguarding' },
           { href: '/account', label: 'Brand' }, { href: '/account#plan', label: 'Plan' }, { href: '/account#people', label: 'People and access' },
           { href: '/account#data', label: 'Data and privacy', ownerOnly: true }, { href: '/account#history', label: 'History' },
-          { href: '/onboarding', label: 'Setup' }] },
+          { href: '/onboarding', label: 'Setup' },
+          // Each person's own sign-in (hosted; the demo has no passwords).
+          ...(HOSTED ? [{ href: '/security', label: 'Sign-in and security' }] : [])] },
 ];
 
 const NAV: Record<Role, NavItem[]> = {

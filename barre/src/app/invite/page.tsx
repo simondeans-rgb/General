@@ -35,15 +35,18 @@ export default function InvitePage() {
 }
 
 /**
- * Where an invitation link lands. In the live service the person first
- * creates their login (Supabase Auth), then accepts. This demo has no
+ * Where an invitation link lands. Hosted: the person signs in first with the
+ * invited address (the invitation email from Supabase already did that; a
+ * copied link asks for a sign-in, by password or emailed link, and comes
+ * back here), then accepts: app.accept_invitation makes their account under
+ * their Supabase id, and /api/me links the two (0088). The demo has no
  * passwords, so accepting creates the account and signs straight in — the
- * database side, app.accept_invitation, is identical.
+ * database side is identical.
  */
 function Invite() {
   const token = useSearchParams().get('token') ?? '';
   const router = useRouter();
-  const { signIn, session, hosted, loaded } = useSession();
+  const { signIn, signOut, session, hosted, loaded } = useSession();
   // Hosted: accepting needs a real sign-in first (with the invited email).
   const needsSignIn = HOSTED && loaded && !session && !hosted?.unlinked;
   const preview = useQuery({
@@ -52,6 +55,13 @@ function Invite() {
     enabled: !!token,
   });
   const p = preview.data?.[0];
+  // Signed in, but as someone else: only the invited address can accept.
+  const otherEmail = HOSTED && !!p && !!hosted?.email && hosted.email.toLowerCase() !== p.email.toLowerCase() ? hosted.email : null;
+  const here = `/invite/?token=${encodeURIComponent(token)}`;
+  const toSignIn = () => {
+    rememberNext(here);
+    router.push(`/signin/?next=${encodeURIComponent(here)}&email=${encodeURIComponent(p?.email ?? '')}`);
+  };
   // Swayvo's own page until the person is inside their school.
   useSchoolTheme(null);
   const [name, setName] = React.useState('');
@@ -109,9 +119,18 @@ function Invite() {
                 </p>
               )}
               {accept.error && <ErrorState error={accept.error} />}
-              {needsSignIn ? (
-                <Button variant="primary" size="lg" className="w-full"
-                        onClick={() => { rememberNext(`/invite?token=${encodeURIComponent(token)}`); router.push('/signin'); }}>
+              {otherEmail ? (
+                <>
+                  <p role="alert" className="border-l-2 border-caution py-1 pl-3 text-[0.9062rem]">
+                    You’re signed in as <span className="font-semibold">{otherEmail}</span>, but this invitation is for{' '}
+                    <span className="font-semibold">{p.email}</span>. Sign out, then sign in with {p.email} to accept it.
+                  </p>
+                  <Button variant="primary" size="lg" className="w-full" onClick={() => { if (signOut()) toSignIn(); }}>
+                    Sign out and use {p.email}
+                  </Button>
+                </>
+              ) : needsSignIn ? (
+                <Button variant="primary" size="lg" className="w-full" onClick={toSignIn}>
                   Sign in with {p.email} to accept
                 </Button>
               ) : (
@@ -121,7 +140,9 @@ function Invite() {
                 </Button>
               )}
               <p className="text-center text-[0.8125rem] text-ink-3">
-                {HOSTED ? 'Sign in with the email the invitation was sent to: no other address can accept it.'
+                {HOSTED ? (needsSignIn
+                    ? 'No password yet? On the next page, choose “Email me a sign-in link”. Only the address the invitation was sent to can accept it.'
+                    : 'Only the address the invitation was sent to can accept it.')
                         : 'Demo: no password is needed here. In the live service you create your login first.'}
               </p>
             </div>
