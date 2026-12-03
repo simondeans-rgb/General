@@ -122,7 +122,7 @@ Each step ends with a check that must pass before the next.
 |---|---|---|
 | B1 | **Server mode.** ✅ **Built.** `NEXT_PUBLIC_DATA_MODE=hosted` builds a server app (no `output: 'export'`); `readAs`/`runAs` send each statement as a hash to `/api/db`, which runs only allowlisted SQL as the verified user. The demo build is unchanged (the default). See `docs/ARCHITECTURE.md`, "Hosted mode". | ✅ Full suite passes; demo still builds as a static export; hosted build passes the end-to-end check (`scripts/hosted-e2e.mts`). |
 | B2 | **Database.** Staging loaded from `supabase/sql` (done by you). New migrations from now on: `scripts/supabase-apply.mts` (see `supabase/README.md`); 0088 and 0089 are the first. Then run the full suite against staging. | 923+ tests pass against Supabase. |
-| B3 | **Sign-in.** ✅ **Built:** Supabase Auth with a password, or a link or code by email (`/signin`); `/api/me` maps the verified sign-in to the Swayvo account; first sign-in links by confirmed email (0088); people no school has are asked to get an invitation. Password reset (`/signin` → email → `/auth/confirm` → `/reset`); **Sign-in and security** (`/security`, every role: the sign-in email, set or change a password, sign out here or everywhere; "everywhere" takes effect within 30 seconds, 0090); "This is a shared device" (sessionStorage, signed out after 30 idle minutes) and an 8-hour inactivity sign-out for office roles; invitations emailed by Supabase Auth and accepted with a real sign-in (0090); sign-in emails in Swayvo's voice (`supabase/email-templates`). **You:** paste the templates, switch Supabase to Postmark, and the Auth settings below ("Sign-in emails", "Supabase Auth settings"). | ✅ Locally (`scripts/hosted-e2e.mts`, against a stand-in for Supabase Auth): each role sees only what the rules allow, a stranger sees nothing, forged tokens are refused; a code by email, setting a password, password sign-in, sign out everywhere, a password reset, a shared device's idle sign-out, "too many requests", and an invitation emailed, accepted and linked. On staging: once deployed (below). |
+| B3 | **Sign-in.** ✅ **Built:** Supabase Auth with a password, or a link or code by email (`/signin`); `/api/me` maps the verified sign-in to the Swayvo account; first sign-in links by confirmed email (0088); people no school has are asked to get an invitation. Password reset (`/signin` → email → `/auth/confirm` → `/reset`); **Sign-in and security** (`/security`, every role: the sign-in email, set or change a password, sign out here or everywhere; "everywhere" takes effect within 30 seconds, 0090); "This is a shared device" (sessionStorage, signed out after 30 idle minutes) and an 8-hour inactivity sign-out for office roles; invitations emailed by Supabase Auth and accepted with a real sign-in (0090); sign-in emails in Swayvo's voice (`supabase/email-templates`). **You:** paste the templates, switch Supabase's email to Brevo (custom SMTP), and the Auth settings below ("Sign-in emails", "Supabase Auth settings"). | ✅ Locally (`scripts/hosted-e2e.mts`, against a stand-in for Supabase Auth): each role sees only what the rules allow, a stranger sees nothing, forged tokens are refused; a code by email, setting a password, password sign-in, sign out everywhere, a password reset, a shared device's idle sign-out, "too many requests", and an invitation emailed, accepted and linked. On staging: once deployed (below). |
 | B4 | **Files.** Private Storage bucket and signed links (`hostedStorageAdapter`, already written), bucket rules from `docs/SECURITY.md`. | A family can open their class's video; nobody else can; links expire. |
 | B5 | **Scheduler.** `pg_cron` runs `app.tick()` every minute; a scheduled job sends the email/text queue (`scripts/deliver.mts` logic as a server route or Supabase function) and receives delivery receipts. | Reminders, digests and urgent notices arrive on staging; a bounced address shows on the Delivery tab. |
 | B6 | **Parents pay schools (Stripe Connect).** School onboarding to Stripe Express from Settings; Checkout on each invoice charged to the school's account; the webhook route records payments, refunds and disputes (`app.record_provider_event`, already built and tested); payment exceptions fill from real events. | Test-mode card payments, refunds and a dispute reconcile; duplicates are ignored. |
@@ -193,25 +193,27 @@ subject, **Save**. Then send yourself a sign-in link from `/signin` to check it.
 uses the link only when the person taps the button (so a mail scanner that opens links cannot use it up). Until the
 templates are pasted, Supabase's default emails still work, but only in the browser that asked for them.
 
-**(b) Send them through Postmark** (after A7: the sending domain verified, the account approved). Supabase →
+**(b) Send them through Brevo** (custom SMTP; the same Brevo account the app's own emails use, see
+`docs/DELIVERY.md`, "Brevo"). First, in Brevo → **Senders, Domains & Dedicated IPs**, add and verify the sending
+domain (e.g. `mail.<domain>`) and add the SPF, DKIM and DMARC records Brevo shows to your DNS. Then Supabase →
 **Authentication → Emails → SMTP Settings** → **Enable custom SMTP**:
 
 | Field | Value |
 |---|---|
-| Sender email | an address on the verified domain, e.g. `signin@mail.<domain>` (a monitored reply address is kinder: people do reply) |
+| Sender email | an address on the domain verified in Brevo, e.g. `signin@mail.<domain>` (a monitored reply address is kinder: people do reply) |
 | Sender name | `Swayvo` |
-| Host | `smtp.postmarkapp.com` |
+| Host | `smtp-relay.brevo.com` |
 | Port number | `587` (STARTTLS) |
 | Minimum interval between emails | `60` seconds (per address; the sign-in page also waits a minute before "Send it again") |
-| Username | the Postmark **Server API token** (Postmark → the server → API Tokens) |
-| Password | the same Server API token |
+| Username | your Brevo **SMTP login** (Brevo → SMTP & API → SMTP) |
+| Password | a Brevo **SMTP key** made for Supabase on the same page (one key per use, so it can be revoked on its own) |
 
-Postmark sends SMTP mail on the server's default **transactional** stream, which is where sign-in emails belong. In
-that stream's settings turn **link tracking and open tracking off**: tracking rewrites the link (and can spend it)
-and is not something to do to parents and children. Then raise Supabase's email limit (Authentication → Rate
-Limits → "Rate limit for sending emails") from the built-in 2 an hour to about 100 an hour for a pilot. The token
-is a secret: paste it only into Supabase, never into the repository or a chat. Check with mail-tester.com that SPF,
-DKIM and DMARC pass.
+In Brevo's transactional settings, keep **click tracking and open tracking off** for these emails if your account
+has them on: tracking rewrites the link (and a scanner following it could spend it) and is not something to do to
+parents and children. Then raise Supabase's email limit (Authentication → Rate Limits → "Rate limit for sending
+emails") from the built-in 2 an hour to about 100 an hour for a pilot (within your Brevo plan's daily allowance).
+The SMTP key is a secret: paste it only into Supabase, never into the repository or a chat. Check with
+mail-tester.com that SPF, DKIM and DMARC pass.
 
 Until (b) is done, Supabase's built-in email sends only to the project's own team members and only 2 an hour: an
 invitation to anyone else is refused, and the office is told to copy the link and send it themselves.
@@ -233,7 +235,7 @@ Providers → Email, Authentication → Rate Limits, and Authentication → URL 
 | Allow new users to sign up | on | on | Needed: an invited or already-known person's first email sign-in creates their Supabase user. A stranger who signs up sees nothing and is asked for an invitation. |
 | Email OTP expiry / length | 3600 s / 8 digits | keep | An hour for a link or code; the templates say so. |
 | Email notifications: password changed, email changed | off | **on** | A person learns at once if their password or email was changed without them. (Default Supabase wording until templated.) |
-| Rate limit: emails | 2 an hour (built-in email) | about **100 an hour** once on Postmark | The built-in limit is for testing. |
+| Rate limit: emails | 2 an hour (built-in email) | about **100 an hour** once on Brevo | The built-in limit is for testing. |
 | Rate limits: sign-ins and sign-ups, token verifications, token refreshes | 30 and 30 per 5 minutes per IP address, 150 | keep | Supabase's defaults; the app turns "too many requests" into a kind sentence with when to try again. |
 | CAPTCHA | off | off for now; **Cloudflare Turnstile** if abuse appears | Needs a widget on /signin; worth it only if the rate limits are not enough. |
 | Sessions: inactivity timeout, time-box | none | optional (Pro plan), e.g. 30 days | The app already signs out shared devices after 30 idle minutes and office roles after 8 hours; this would be the server-side backstop. |
