@@ -30,19 +30,20 @@ export async function startFakeAuth(o: { port: number; url: string; secret: stri
   const db = new pg.Client({ connectionString: o.dbUrl }); await db.connect();
   const byId = (id: string) => [...users.values()].find(u => u.id === id);
 
-  const sign = (u: FakeUser, sessionId: string) => new SignJWT({
+  const sign = (u: FakeUser, sessionId: string, method: string) => new SignJWT({
     role: 'authenticated', email: u.email, session_id: sessionId, user_metadata: u.meta, is_anonymous: false,
+    amr: [{ method, timestamp: Math.floor(Date.now() / 1000) }],
   }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuer(`${o.url}/auth/v1`).setAudience('authenticated')
     .setSubject(u.id).setIssuedAt().setExpirationTime('1h').sign(new TextEncoder().encode(o.secret));
   const userJson = (u: FakeUser) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email,
     email_confirmed_at: u.confirmed ? new Date().toISOString() : null, user_metadata: u.meta, app_metadata: { provider: 'email' },
     identities: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-  async function session(u: FakeUser, sessionId?: string) {
+  async function session(u: FakeUser, sessionId?: string, method = 'otp') {
     const sid = sessionId ?? randomUUID();
     if (!sessionId) await db.query(`insert into auth.sessions (id, user_id) values ($1, $2)`, [sid, u.id]);
     const rt = randomBytes(16).toString('hex');
     refresh.set(rt, { userId: u.id, sessionId: sid });
-    return { access_token: await sign(u, sid), token_type: 'bearer', expires_in: 3600,
+    return { access_token: await sign(u, sid, method), token_type: 'bearer', expires_in: 3600,
              expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: rt, user: userJson(u) };
   }
   const live = async (sid: string) => (await db.query(`select 1 from auth.sessions where id = $1`, [sid])).rowCount === 1;
@@ -82,7 +83,7 @@ export async function startFakeAuth(o: { port: number; url: string; secret: stri
       if (path === '/token' && u.searchParams.get('grant_type') === 'password') {
         const user = users.get(String(body.email ?? '').toLowerCase());
         if (!user || !user.password || user.password !== body.password) return send(res, 400, { code: 'invalid_credentials', msg: 'Invalid login credentials' });
-        return send(res, 200, await session(user));
+        return send(res, 200, await session(user, undefined, 'password'));
       }
       if (path === '/token' && u.searchParams.get('grant_type') === 'refresh_token') {
         const r = refresh.get(String(body.refresh_token));

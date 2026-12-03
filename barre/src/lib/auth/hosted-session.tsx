@@ -61,6 +61,14 @@ const authKeys = async () => {
   return k ? [k, `${k}-user`] : [];
 };
 
+/** Whether this sign-in was made with a password (the token's `amr`), so the person has one. */
+function signedInWithPassword(token: string | undefined): boolean {
+  try {
+    const claims = JSON.parse(atob(token!.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { amr?: { method?: string }[] };
+    return !!claims.amr?.some(a => a.method === 'password');
+  } catch { return false; }
+}
+
 function testToken(): string | null {
   if (!TEST_HOOK) return null;
   try { return localStorage.getItem(TEST_KEY); } catch { return null; }
@@ -127,7 +135,8 @@ export function HostedSessionProvider({ children }: { children: React.ReactNode 
     if (!testToken()) {
       const { data } = await (await authClient()).auth.getSession();
       const u = data.session?.user;
-      setUser(u ? { email: u.email ?? null, passwordSet: !!u.user_metadata?.password_set_at } : null);
+      setUser(u ? { email: u.email ?? null,
+                    passwordSet: !!u.user_metadata?.password_set_at || signedInWithPassword(data.session?.access_token) } : null);
     }
     try {
       const res = await fetch(`${BASE}/api/me/`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });

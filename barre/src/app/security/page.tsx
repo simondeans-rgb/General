@@ -54,7 +54,7 @@ export default function SecurityPage() {
               </div>
               <div className="py-3.5">
                 <dt className="label">Password</dt>
-                <dd className="mt-1">{hosted?.passwordSet ? 'Set' : 'Not set yet: you sign in with a link or code by email'}</dd>
+                <dd className="mt-1">{hosted?.passwordSet ? 'Set' : 'None set in Swayvo yet: you sign in with a link or code by email'}</dd>
               </div>
             </dl>
           </section>
