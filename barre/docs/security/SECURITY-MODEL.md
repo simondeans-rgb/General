@@ -119,7 +119,7 @@ each transaction, so nothing carries between requests on a shared connection.
 **Still needed before real data** (R-001, R-002): session timeout on shared
 family devices, a second factor for owners and safeguarding leads, rate limits
 on Supabase Auth itself (its dashboard settings) and on public forms, sign-in
-emails through Postmark, the provider webhooks behind signature checks, and
+emails through Postmark, and
 the schema-wide revoke of default `public` execute (§8).
 
 ## 2. Row level security and definer functions
@@ -307,6 +307,11 @@ Found by the isolation test; each is now covered by it.
   live (**decision needed**: do it schema-wide in one migration once the
   hosting choice is made).
 - The function sweep guesses arguments; read new definer functions by hand.
-- Delivery provider webhooks are not built; `app.delivery_receipt` (service
-  role only, idempotent) is what they will call after verifying the
-  provider's signature.
+- Server jobs and provider webhooks (`/api/cron/deliver/`,
+  `/api/delivery/receipt/<provider>/`, `/api/stripe/webhook/`) run as
+  `service_role`, so each is gated before anything is read: a shared secret
+  compared in constant time (`CRON_SECRET`, kept in Supabase Vault for
+  pg_net), or the provider's own signature. A route whose secret is not set
+  refuses everything. Files are signed with the service role key only after
+  the database said yes as the signed-in person (docs/SECURITY.md, "Media of
+  children").

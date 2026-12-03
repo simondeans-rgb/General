@@ -123,8 +123,8 @@ Each step ends with a check that must pass before the next.
 | B1 | **Server mode.** ✅ **Built.** `NEXT_PUBLIC_DATA_MODE=hosted` builds a server app (no `output: 'export'`); `readAs`/`runAs` send each statement as a hash to `/api/db`, which runs only allowlisted SQL as the verified user. The demo build is unchanged (the default). See `docs/ARCHITECTURE.md`, "Hosted mode". | ✅ Full suite passes; demo still builds as a static export; hosted build passes the end-to-end check (`scripts/hosted-e2e.mts`). |
 | B2 | **Database.** Staging loaded from `supabase/sql` (done by you). New migrations from now on: `scripts/supabase-apply.mts` (see `supabase/README.md`); 0088 and 0089 are the first. Then run the full suite against staging. | 923+ tests pass against Supabase. |
 | B3 | **Sign-in.** ✅ **Core built:** Supabase Auth with email and password or a magic link (`/signin`), `/api/me` maps the verified sign-in to the Swayvo account, first sign-in links by confirmed email (0088), people no school has are asked to get an invitation, invitations ask for a sign-in first, sign-out everywhere. **Still to do:** password reset and "set a password" screens, sign-in emails through Postmark (custom SMTP, A7), session timeout on shared devices. | ✅ Locally: each role sees only what the rules allow, a stranger sees nothing, forged tokens are refused. On staging: once deployed (below). |
-| B4 | **Files.** Private Storage bucket and signed links (`hostedStorageAdapter`, already written), bucket rules from `docs/SECURITY.md`. | A family can open their class's video; nobody else can; links expire. |
-| B5 | **Scheduler.** `pg_cron` runs `app.tick()` every minute; a scheduled job sends the email/text queue (`scripts/deliver.mts` logic as a server route or Supabase function) and receives delivery receipts. | Reminders, digests and urgent notices arrive on staging; a bounced address shows on the Delivery tab. |
+| B4 | **Files.** ✅ **Built.** One private bucket (`supabase/storage.sql`: deny-all for everyone but the service role, 50 MB, the app's file types). The server signs one-off upload URLs and 60-second read URLs with `SUPABASE_SERVICE_ROLE_KEY`, only after the database says yes as the signed-in person (0092; `/api/files/*`). `resource_file` keeps the object key. | ✅ Locally (tests, and the end-to-end check against a stand-in Storage): a family opens their class's material, consent rules hold, nobody else can, links expire. On staging: once the bucket and the key are set (below). |
+| B5 | **Scheduler.** ✅ **Built.** `pg_cron` runs `app.tick()` every minute and, through `pg_net`, calls `/api/cron/deliver/` (secret `CRON_SECRET`, kept in Vault) to send the queue (0091; `supabase/scheduler.sql`; Vercel Cron as an alternative). Delivery receipts at `/api/delivery/receipt/<provider>/` and Stripe's webhook at `/api/stripe/webhook/`, each behind its provider's signature. Providers stay log-only until keys exist. See `docs/DELIVERY.md`, "The scheduler". | ✅ Locally (tests). On staging: `cron.job_run_details` shows both jobs succeeding every minute; reminders, digests and urgent notices arrive once providers are connected; a bounced address shows on the Delivery tab. |
 | B6 | **Parents pay schools (Stripe Connect).** School onboarding to Stripe Express from Settings; Checkout on each invoice charged to the school's account; the webhook route records payments, refunds and disputes (`app.record_provider_event`, already built and tested); payment exceptions fill from real events. | Test-mode card payments, refunds and a dispute reconcile; duplicates are ignored. |
 | B7 | **Schools pay you (Stripe Billing).** Plans → Stripe Prices; trial → subscription; the Customer Portal for card and invoices; failed-payment handling (read-only after a grace period — `studio_writable` exists); the platform screen shows MRR and status. | A test school can start a trial, subscribe, fail a payment and recover. |
 | B8 | **Backups.** Nightly logical export to a separate store (in addition to Supabase's backups); a monthly restore test into staging using `app.school_restore`; `app.integrity_check` nightly with an alert. | A restore drill is documented in `BACKUP-AND-RECOVERY.md`. |
@@ -148,6 +148,12 @@ What you do once (A5): import the repository in Vercel and set
 | `DATABASE_CA_CERT` | optional: the project's SSL certificate (Database → SSL), so the server checks it is talking to Supabase; without it the connection is encrypted but not verified | no |
 | `SUPABASE_JWT_SECRET` | only for an older project that signs with the legacy shared secret (Project Settings → API → JWT secret). New projects use published signing keys and need nothing here | **yes** |
 | `DATABASE_POOL_MAX` | optional, default 3 | no |
+| `SUPABASE_SERVICE_ROLE_KEY` | the project's **service role / secret** key (Project Settings → API keys). Signs file upload and download URLs; nothing else uses it. Without it, file routes refuse (503) | **yes** — server only, never `NEXT_PUBLIC_` |
+| `SUPABASE_STORAGE_BUCKET` | optional, default `media` (the bucket `supabase/storage.sql` makes) | no |
+| `CRON_SECRET` | 32+ random characters (`openssl rand -hex 32`); the same value goes in Supabase Vault as `swayvo_cron_secret` (`supabase/scheduler.sql`) | **yes** |
+| `CRON_RUN_TICK` | `1` only if Vercel Cron replaces pg_cron (then the route runs `app.tick()` too); unset with pg_cron | no |
+| `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` | when Stripe is connected (B6): each endpoint's signing secret | **yes** |
+| `POSTMARK_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET` | when that email provider is connected: the receipts webhook's password / signing secret (`docs/DELIVERY.md`) | **yes** |
 
 Never set `NEXT_PUBLIC_AUTH_TEST_HOOK` or `NEXT_PUBLIC_BASE_PATH` on Vercel (the first is for the local end-to-end
 check; the second is the demo's GitHub Pages sub-path).
@@ -166,6 +172,20 @@ DATABASE_URL=<direct connection string> npx tsx scripts/link-staging-user.mts --
 (`owner`, `admin`, `teacher`, `parent`, `student`, `platform`; `you+parent@example.com` style addresses work for
 several.) The first sign-in links your Supabase login to that person.
 
+### Files and the scheduler on a project (B4, B5)
+
+Once, per project, in this order (each step is safe to repeat):
+
+1. **Migrations 0091 and 0092**: `DATABASE_URL=<direct, 5432> npx tsx scripts/supabase-apply.mts`
+   (or `--print --after 0089` and run the output in the SQL Editor). 0091 schedules nothing until step 3.
+2. **Storage**: run `supabase/storage.sql` in the SQL Editor (the private `media` bucket and its deny-all rules).
+3. **Scheduler**: edit the two placeholders in `supabase/scheduler.sql` (the `CRON_SECRET` value and
+   `https://<app>/api/cron/deliver/`), plus the Vercel bypass secret while the app is a protected preview, and run it.
+4. **Vercel**: set `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` (both secret), then redeploy.
+5. **Check**: `select jobname, status, start_time from cron.job_run_details join cron.job using (jobid) order by start_time desc limit 5;`
+   shows `succeeded` each minute, and `select status_code, content from net._http_response order by created desc limit 3;`
+   shows `200 {"ok":true,…}`. Add material with a file on a class; it plays from a link that stops working after a minute.
+
 ### Environment variables
 
 Set in Vercel (server-only unless marked public) and in the Supabase scheduled job:
@@ -174,7 +194,10 @@ Set in Vercel (server-only unless marked public) and in the Supabase scheduled j
 |---|---|---|
 | `NEXT_PUBLIC_DATA_MODE` | public | `hosted` (the demo build leaves it unset) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public | the Supabase project |
-| `SUPABASE_SERVICE_ROLE_KEY` | server only | for the scheduler and webhooks only (not used yet) |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | signs Storage URLs for files (B4) |
+| `SUPABASE_STORAGE_BUCKET` | server only | optional, default `media` |
+| `CRON_SECRET`, `CRON_RUN_TICK` | server only | the every-minute worker route (B5); the secret also in Supabase Vault |
+| `POSTMARK_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`, `TWILIO_STATUS_CALLBACK_URL` | server only | delivery receipts |
 | `DATABASE_URL` | server only | the app: the transaction pooler (6543). Migrations and jobs: the direct connection (5432) |
 | `SUPABASE_JWT_SECRET` | server only | legacy projects only: the HS256 signing secret |
 | `DATABASE_CA_CERT` | server only | optional: verify the database's certificate |
