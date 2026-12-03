@@ -2,8 +2,8 @@
  * Email and text delivery (R-003). One small interface, three providers and a
  * log-only stand-in. Which one runs is configuration:
  *
- *   DELIVERY_EMAIL = postmark | resend | log      (POSTMARK_TOKEN / RESEND_API_KEY)
- *   DELIVERY_SMS   = twilio | log                  (TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM)
+ *   DELIVERY_EMAIL = brevo | postmark | resend | log   (BREVO_API_KEY / POSTMARK_TOKEN / RESEND_API_KEY)
+ *   DELIVERY_SMS   = brevo | twilio | log              (BREVO_API_KEY + BREVO_SMS_SENDER, or TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM)
  *   DELIVERY_FROM  = "Northstar Dance <hello@northstar.example>"
  *
  * Keys live in the server's environment only — never in the browser build.
@@ -38,9 +38,62 @@ export function resend(key: string, from: string, f: Fetch = fetch): Provider {
   } };
 }
 
+/**
+ * A phone number as text providers want it: the country code and digits, no
+ * spaces or leading zero ("07700 900111" → "447700900111"). Numbers schools
+ * hold are mostly UK ones written the UK way, so a leading 0 means +44.
+ * Null when it cannot be a phone number.
+ */
+export function internationalPhone(raw: string, country = '44'): string | null {
+  const t = raw.trim();
+  let d = t.replace(/[\s().-]/g, '');
+  if (d.startsWith('+')) d = d.slice(1);
+  else if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = country + d.slice(1);
+  return /^[1-9]\d{9,14}$/.test(d) ? d : null;
+}
+
+/** "Northstar Dance <hello@northstar.example>" → its name and address. */
+export function parseFrom(from: string): { name?: string; email: string } {
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(from);
+  return m ? { ...(m[1]!.trim() ? { name: m[1]!.trim() } : {}), email: m[2]!.trim() } : { email: from.trim() };
+}
+
+/** Brevo (EU) transactional email: POST /v3/smtp/email with the api-key header. */
+export function brevoEmail(key: string, from: string, f: Fetch = fetch): Provider {
+  return { name: 'brevo', async send(m) {
+    const r = await f('https://api.brevo.com/v3/smtp/email', { method: 'POST',
+      headers: { 'accept': 'application/json', 'content-type': 'application/json', 'api-key': key },
+      body: JSON.stringify({ sender: parseFrom(from), to: [{ email: m.to_address, ...(m.to_name ? { name: m.to_name } : {}) }],
+        subject: m.subject ?? 'A message from your dance school', textContent: m.body,
+        headers: { 'X-Swayvo-Message': m.id } }) });
+    if (!r.ok) return fail(r);
+    return { ok: true, ref: String((await r.json()).messageId) };
+  } };
+}
+
+/** Brevo transactional text: POST /v3/transactionalSMS/sms. The sender is up to
+ *  11 letters and numbers ("Northstar") or a number; the recipient has its
+ *  country code and no "+". */
+export function brevoSms(key: string, sender: string, f: Fetch = fetch): Provider {
+  return { name: 'brevo', async send(m) {
+    const to = internationalPhone(m.to_address);
+    if (!to) return { ok: false, error: 'Not a mobile number we can text', permanent: true };
+    const r = await f('https://api.brevo.com/v3/transactionalSMS/sms', { method: 'POST',
+      headers: { 'accept': 'application/json', 'content-type': 'application/json', 'api-key': key },
+      body: JSON.stringify({ sender: sender.slice(0, 15), recipient: to, type: 'transactional',
+        content: (m.subject ? `${m.subject}: ` : '') + m.body, tag: 'swayvo' }) });
+    if (!r.ok) return fail(r);
+    const j = await r.json();
+    return { ok: true, ref: String(j.messageId ?? j.reference) };
+  } };
+}
+
 export function twilio(sid: string, token: string, from: string, f: Fetch = fetch): Provider {
   return { name: 'twilio', async send(m) {
-    const body = new URLSearchParams({ To: m.to_address, From: from, Body: (m.subject ? `${m.subject}: ` : '') + m.body });
+    const to = internationalPhone(m.to_address);
+    if (!to) return { ok: false, error: 'Not a mobile number we can text', permanent: true };
+    const body = new URLSearchParams({ To: '+' + to, From: from, Body: (m.subject ? `${m.subject}: ` : '') + m.body });
     const r = await f(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, { method: 'POST',
       headers: { 'Authorization': 'Basic ' + Buffer.from(`${sid}:${token}`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
       body });
@@ -71,9 +124,12 @@ export function webPush(send: PushSend, keys: (endpoint: string) => Promise<{ p2
 
 export function fromEnv(env: Record<string, string | undefined>, f: Fetch = fetch): { email: Provider; sms: Provider; push?: Provider } {
   const from = env.DELIVERY_FROM ?? 'Swayvo <no-reply@swayvo.example>';
-  const email = env.DELIVERY_EMAIL === 'postmark' && env.POSTMARK_TOKEN ? postmark(env.POSTMARK_TOKEN, from, f)
+  const email = env.DELIVERY_EMAIL === 'brevo' && env.BREVO_API_KEY ? brevoEmail(env.BREVO_API_KEY, from, f)
+    : env.DELIVERY_EMAIL === 'postmark' && env.POSTMARK_TOKEN ? postmark(env.POSTMARK_TOKEN, from, f)
     : env.DELIVERY_EMAIL === 'resend' && env.RESEND_API_KEY ? resend(env.RESEND_API_KEY, from, f) : logOnly();
-  const sms = env.DELIVERY_SMS === 'twilio' && env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM
+  const sms = env.DELIVERY_SMS === 'brevo' && env.BREVO_API_KEY && env.BREVO_SMS_SENDER
+    ? brevoSms(env.BREVO_API_KEY, env.BREVO_SMS_SENDER, f)
+    : env.DELIVERY_SMS === 'twilio' && env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM
     ? twilio(env.TWILIO_SID, env.TWILIO_TOKEN, env.TWILIO_FROM, f) : logOnly();
   return { email, sms };
 }

@@ -23,9 +23,11 @@ DELIVERY_FROM="Northstar Dance <hello@northstar.example>" npx tsx scripts/delive
 
 | Variable | Values |
 |---|---|
-| `DELIVERY_EMAIL` | `postmark`, `resend`, or unset for log-only |
-| `POSTMARK_TOKEN` / `RESEND_API_KEY` | the provider key |
-| `DELIVERY_SMS` | `twilio`, or unset for log-only |
+| `DELIVERY_EMAIL` | `brevo` (recommended), `postmark`, `resend`, or unset for log-only |
+| `BREVO_API_KEY` / `POSTMARK_TOKEN` / `RESEND_API_KEY` | the provider key (secret) |
+| `DELIVERY_SMS` | `brevo` (recommended), `twilio`, or unset for log-only |
+| `BREVO_SMS_SENDER` | the name texts come from: up to 11 letters and numbers, e.g. `Northstar` |
+| `BREVO_WEBHOOK_SECRET` | the secret Brevo's delivery reports must carry (secret, 32+ characters) |
 | `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM` | Twilio account and sending number |
 | `DELIVERY_FROM` | the From line |
 
@@ -142,3 +144,23 @@ beside the existing text body.
 - **Calendar subscription:** `scripts/calendar-feed.mts` serves `GET /calendar/<token>.ics` from
   `app.calendar_feed()`. Run it behind the same HTTPS front door as the app (`DATABASE_URL`, `PORT`).
   Tokens are random, one per person per school, and replaced or turned off from the app.
+
+## Brevo (chosen for email and texts)
+
+Brevo is EU-based and sends both email and texts, so one account covers both.
+
+- **Sending:** `DELIVERY_EMAIL=brevo`, `DELIVERY_SMS=brevo`, `BREVO_API_KEY` (Brevo → SMTP & API → API keys),
+  `BREVO_SMS_SENDER` (e.g. `Northstar`; UK networks show it as the sender), `DELIVERY_FROM`
+  (an address on the domain you verified in Brevo).
+- **Phone numbers** are sent in international form: `07700 900111` becomes `447700900111`
+  (`internationalPhone` in `src/lib/delivery/providers.ts`; Twilio gets the same with a `+`). A number that cannot be
+  a mobile is not sent and is listed under Delivery problems.
+- **Delivery reports:** Brevo does not sign its webhooks, so the webhook URL carries a secret. In Brevo →
+  Transactional → Settings → Webhooks (and the SMS webhook), add
+  `https://swayvo:<BREVO_WEBHOOK_SECRET>@<app>/api/delivery/receipt/brevo/` (note the trailing slash), or the plain
+  URL with the secret as its Bearer token. Events used: delivered, hard bounce, invalid email, blocked, spam
+  complaint, error; for texts delivered, hard bounce, rejected, blacklisted. Soft bounces are retried by Brevo and
+  ignored here.
+- **Sign-in emails** (Supabase Auth) go through Brevo's SMTP relay: host `smtp-relay.brevo.com`, port `587`, user =
+  your Brevo SMTP login, password = an SMTP key (Brevo → SMTP & API → SMTP). See HOSTING-SETUP.md.
+- Free plan: about 300 emails a day — enough for the pilot. Texts are paid per message from SMS credits.

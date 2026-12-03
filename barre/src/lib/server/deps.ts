@@ -11,7 +11,7 @@
  *   CRON_SECRET                  the every-minute worker's shared secret, 32+ characters (secret)
  *   CRON_RUN_TICK                optional: 1 = the worker also runs app.tick() (only without pg_cron)
  *   STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET   Stripe signing secrets (secret)
- *   POSTMARK_WEBHOOK_SECRET, RESEND_WEBHOOK_SECRET, TWILIO_TOKEN   delivery receipts (secret)
+ *   BREVO_WEBHOOK_SECRET, POSTMARK_WEBHOOK_SECRET, RESEND_WEBHOOK_SECRET, TWILIO_TOKEN   delivery receipts (secret)
  *   DELIVERY_*, POSTMARK_TOKEN, RESEND_API_KEY, TWILIO_*, VAPID_*   sending (docs/DELIVERY.md)
  */
 import { createRemoteJWKSet } from 'jose';
@@ -79,7 +79,7 @@ export const cronDeps = (): CronDeps => ({
 
 export const receiptDeps = (): ReceiptDeps => ({
   pool: serverPool(), log,
-  secrets: { postmark: process.env.POSTMARK_WEBHOOK_SECRET, resend: process.env.RESEND_WEBHOOK_SECRET,
+  secrets: { brevo: process.env.BREVO_WEBHOOK_SECRET, postmark: process.env.POSTMARK_WEBHOOK_SECRET, resend: process.env.RESEND_WEBHOOK_SECRET,
              twilio: process.env.TWILIO_TOKEN, twilioUrl: process.env.TWILIO_STATUS_CALLBACK_URL },
 });
 

@@ -1,6 +1,6 @@
 /**
  * Delivery receipts from the email and text providers:
- * POST /api/delivery/receipt/<provider>/  (postmark | resend | twilio). Server only.
+ * POST /api/delivery/receipt/<provider>/  (brevo | postmark | resend | twilio). Server only.
  *
  * Each provider proves the call is theirs in its own way; a receipt that does
  * not prove it is refused before anything is read. A provider with no secret
@@ -8,6 +8,13 @@
  * really connected. A verified receipt goes to app.delivery_receipt (0077),
  * which is idempotent: the same receipt twice changes nothing.
  *
+ *   brevo     Brevo does not sign its webhooks, so the URL carries a secret: HTTP
+ *             Basic auth whose password is BREVO_WEBHOOK_SECRET
+ *             (https://swayvo:<secret>@<app>/api/delivery/receipt/brevo/), or
+ *             "Authorization: Bearer <secret>" set as the webhook's token.
+ *             Email: delivered → delivered; hard_bounce, invalid_email, blocked
+ *             → bounced; spam/complaint → complained; error → failed. Text:
+ *             delivered → delivered; hardBounce/rejected/blacklisted → bounced.
  *   postmark  HTTP Basic auth on the webhook URL; the password must equal
  *             POSTMARK_WEBHOOK_SECRET (set the webhook URL to
  *             https://swayvo:<secret>@<app>/api/delivery/receipt/postmark/).
@@ -28,8 +35,8 @@ import { withService } from './caller';
 import type { PoolLike } from './db-route';
 import { recordReceipt } from '../delivery/providers';
 
-export type ReceiptProvider = 'postmark' | 'resend' | 'twilio';
-export type ReceiptSecrets = { postmark?: string; resend?: string; twilio?: string; twilioUrl?: string };
+export type ReceiptProvider = 'brevo' | 'postmark' | 'resend' | 'twilio';
+export type ReceiptSecrets = { brevo?: string; postmark?: string; resend?: string; twilio?: string; twilioUrl?: string };
 export type ReceiptDeps = { pool: PoolLike; secrets: ReceiptSecrets; log?: (msg: string, err?: unknown) => void; now?: () => number };
 export type ReceiptRequest = { url: string; headers: Headers; body: string };
 type Event = 'delivered' | 'bounced' | 'failed' | 'complained';
@@ -47,6 +54,14 @@ export function postmarkAuthorised(headers: Headers, secret: string): boolean {
   const decoded = Buffer.from(m[1]!, 'base64').toString('utf8');
   const i = decoded.indexOf(':');
   return i >= 0 && same(decoded.slice(i + 1), secret);
+}
+
+/** Brevo: the shared secret as a Basic-auth password or a Bearer token. */
+export function brevoAuthorised(headers: Headers, secret: string): boolean {
+  const auth = headers.get('authorization') ?? '';
+  const bearer = /^Bearer\s+(.+)$/i.exec(auth);
+  if (bearer) return same(bearer[1]!.trim(), secret);
+  return postmarkAuthorised(headers, secret);
 }
 
 export function svixVerified(headers: Headers, body: string, secret: string, now = Date.now()): boolean {
@@ -78,6 +93,20 @@ export function parsePostmark(j: Record<string, any>): Parsed {
   }
   return null;
 }
+const BREVO_BOUNCED = new Set(['hard_bounce', 'hardbounce', 'hardBounce', 'invalid_email', 'blocked', 'rejected', 'blacklisted', 'unsubscribed']);
+/** Email events carry "message-id"; text events carry "messageId" (or "message_id"). Soft bounces are retried by Brevo. */
+export function parseBrevo(j: Record<string, any>): Parsed {
+  const raw = j['message-id'] ?? j.messageId ?? j.message_id ?? j.reference;
+  const ref = raw != null ? String(raw) : null;
+  if (!ref) return null;
+  const ev = String(j.event ?? j.msg_status ?? j.status ?? '');
+  const reason = String(j.reason ?? j.description ?? j.error ?? ev);
+  if (ev === 'delivered') return { ref, event: 'delivered' };
+  if (BREVO_BOUNCED.has(ev)) return { ref, event: 'bounced', reason };
+  if (ev === 'spam' || ev === 'complaint') return { ref, event: 'complained', reason: 'Marked as spam' };
+  if (ev === 'error') return { ref, event: 'failed', reason };
+  return null;
+}
 export function parseResend(j: Record<string, any>): Parsed {
   const ref = typeof j.data?.email_id === 'string' ? j.data.email_id : null;
   if (!ref) return null;
@@ -98,7 +127,7 @@ export function parseTwilio(form: URLSearchParams): Parsed {
 }
 
 export async function handleReceipt(provider: string, req: ReceiptRequest, deps: ReceiptDeps): Promise<{ status: number; json: unknown }> {
-  if (provider !== 'postmark' && provider !== 'resend' && provider !== 'twilio') return { status: 404, json: { error: 'unknown provider' } };
+  if (provider !== 'brevo' && provider !== 'postmark' && provider !== 'resend' && provider !== 'twilio') return { status: 404, json: { error: 'unknown provider' } };
   const secret = deps.secrets[provider];
   if (!secret) return { status: 503, json: { error: `NOT_READY: ${provider} receipts are not connected on this server.` } };
   if (req.body.length > 256_000) return { status: 413, json: { error: 'too large' } };
@@ -109,11 +138,12 @@ export async function handleReceipt(provider: string, req: ReceiptRequest, deps:
     if (!twilioVerified(req.headers, deps.secrets.twilioUrl || req.url, form, secret)) return { status: 401, json: { error: 'FORBIDDEN' } };
     parsed = parseTwilio(form);
   } else {
-    const ok = provider === 'postmark' ? postmarkAuthorised(req.headers, secret) : svixVerified(req.headers, req.body, secret, deps.now?.());
+    const ok = provider === 'brevo' ? brevoAuthorised(req.headers, secret)
+      : provider === 'postmark' ? postmarkAuthorised(req.headers, secret) : svixVerified(req.headers, req.body, secret, deps.now?.());
     if (!ok) return { status: 401, json: { error: 'FORBIDDEN' } };
     let j: Record<string, any>;
     try { j = JSON.parse(req.body); } catch { return { status: 400, json: { error: 'unreadable' } }; }
-    parsed = provider === 'postmark' ? parsePostmark(j) : parseResend(j);
+    parsed = provider === 'brevo' ? parseBrevo(j) : provider === 'postmark' ? parsePostmark(j) : parseResend(j);
   }
   if (!parsed) return { status: 200, json: { ok: true, ignored: true } };
 
