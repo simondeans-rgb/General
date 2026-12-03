@@ -16,7 +16,7 @@ process.env.DATABASE_URL ??= 'postgresql://postgres@localhost:5433/barre_test';
 
 const AUTH = { owner: '0e0e0e0e-0000-4000-8000-0000000000e1', parent: '0e0e0e0e-0000-4000-8000-0000000000e2' };
 let keys: Awaited<ReturnType<typeof rsaKeys>>;
-let sent: { email: string; redirectTo: string }[];
+let sent: { email: string; redirectTo: string; about?: { studio_name: string; role: string } }[];
 let answer: InviteSendResult;
 let deps: InviteDeps;
 const tok = (sub: string) => signRs(keys.privateKey, keys.kid, { sub });
@@ -40,7 +40,7 @@ beforeEach(() => {
   sent = []; answer = { ok: true, how: 'invite' };
   deps = {
     pool: serverPool(), verify: makeVerifier({ supabaseUrl: TEST_SUPABASE_URL, jwks: keys.jwks }),
-    send: async (email, redirectTo) => { sent.push({ email, redirectTo }); return answer; },
+    send: async (email, redirectTo, about) => { sent.push({ email, redirectTo, about }); return answer; },
   };
 });
 
@@ -53,6 +53,7 @@ describe('POST /api/invite-email', () => {
     const url = new URL(sent[0]!.redirectTo);
     expect(url.origin + url.pathname).toBe(`${ORIGIN}/auth/confirm/`);
     expect(url.searchParams.get('next')).toBe(`/invite/?token=${token}`);
+    expect(sent[0]!.about).toEqual({ studio_name: 'Northstar Dance Academy', role: 'guardian' });
     expect(await timesEmailed(token)).toBe(1);
   });
 
@@ -99,7 +100,8 @@ describe('the Supabase sender', () => {
 
   it('invites a new address with the admin API', async () => {
     const send = supabaseInviteSender('https://p.supabase.co/', 'service-jwt', 'anon', fake([200, {}]));
-    expect(await send('a@example.com', 'https://x/auth/confirm/?next=%2Finvite')).toEqual({ ok: true, how: 'invite' });
+    expect(await send('a@example.com', 'https://x/auth/confirm/?next=%2Finvite', { studio_name: 'Northstar', role: 'teacher' })).toEqual({ ok: true, how: 'invite' });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ email: 'a@example.com', data: { studio_name: 'Northstar', role: 'teacher' } });
     expect(calls[0]!.url).toBe('https://p.supabase.co/auth/v1/invite?redirect_to=https%3A%2F%2Fx%2Fauth%2Fconfirm%2F%3Fnext%3D%252Finvite');
     expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer service-jwt');
   });

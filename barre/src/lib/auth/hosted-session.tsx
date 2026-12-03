@@ -72,6 +72,9 @@ async function currentToken(): Promise<string | null> {
   const { data } = await (await authClient()).auth.getSession();
   return data.session?.access_token ?? null;
 }
+/** A fresh sign-in (an emailed link, on /auth/confirm): the inactivity clock starts now.
+ *  Not on supabase-js's SIGNED_IN event, which also fires when a page reloads a kept sign-in. */
+export const noteSignIn = () => clock.touch(Date.now(), true);
 /** The access token for a server route other than /api/db (e.g. emailing an invitation). */
 export const hostedToken = currentToken;
 
@@ -152,7 +155,6 @@ export function HostedSessionProvider({ children }: { children: React.ReactNode 
     let off: (() => void) | undefined;
     void authClient().then(sb => {
       const { data } = sb.auth.onAuthStateChange(event => {
-        if (event === 'SIGNED_IN' || event === 'PASSWORD_RECOVERY') clock.touch(Date.now(), true);
         if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') void load();
       });
       off = () => data.subscription.unsubscribe();

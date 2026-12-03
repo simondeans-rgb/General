@@ -20,7 +20,8 @@
 import { bearer, type Verifier } from './auth';
 import { accountFor, ENDED, publicError, rateLimited, sessionLive, type PoolLike } from './db-route';
 
-export type InviteSend = (email: string, redirectTo: string) => Promise<InviteSendResult>;
+/** `about` goes into the invitation email (Supabase's {{ .Data }}): the school's name and the role. */
+export type InviteSend = (email: string, redirectTo: string, about?: { studio_name: string; role: string }) => Promise<InviteSendResult>;
 export type InviteSendResult =
   | { ok: true; how: 'invite' | 'link' }
   | { ok: false; status: number; code?: string; message?: string };
@@ -77,13 +78,13 @@ export async function handleInviteEmail(req: InviteRequest, deps: InviteDeps): P
     await c.query(`select set_config('request.jwt.claims', $1, true)`,
       [JSON.stringify({ sub, role: 'authenticated', ...(who.email ? { email: who.email } : {}) })]);
     await c.query('set local role authenticated');
-    const { rows } = await c.query(`select email from app.invitation_to_email($1)`, [invite]);
+    const { rows } = await c.query(`select email, studio_name, role::text from app.invitation_to_email($1)`, [invite]);
     const email = String(rows[0]?.email ?? '');
     if (!email) { await c.query('rollback'); return fail(422, 'INVALID: this invitation link is not valid'); }
 
     const next = `/invite/?token=${invite}`;
     const redirectTo = `${req.origin.replace(/\/+$/, '')}/auth/confirm/?next=${encodeURIComponent(next)}`;
-    const sent = await deps.send(email, redirectTo);
+    const sent = await deps.send(email, redirectTo, { studio_name: String(rows[0]!.studio_name ?? ''), role: String(rows[0]!.role ?? '') });
     if (!sent.ok) {
       await c.query('rollback');
       deps.log?.(`invite email refused: ${sent.status} ${sent.code ?? ''} ${sent.message ?? ''}`);
@@ -115,12 +116,12 @@ export function supabaseInviteSender(supabaseUrl: string, secretKey: string, ano
     const j = await r.json().catch(() => ({})) as { error_code?: string; code?: string | number; msg?: string; message?: string };
     return { code: typeof j.error_code === 'string' ? j.error_code : typeof j.code === 'string' ? j.code : undefined, message: j.msg ?? j.message };
   };
-  return async (email, redirectTo) => {
+  return async (email, redirectTo, about) => {
     const q = `?redirect_to=${encodeURIComponent(redirectTo)}`;
     try {
       const r = await fetcher(`${base}/invite${q}`, {
         method: 'POST', headers: { ...admin, 'content-type': 'application/json' },
-        body: JSON.stringify({ email }), signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({ email, ...(about ? { data: about } : {}) }), signal: AbortSignal.timeout(8000),
       });
       if (r.ok) return { ok: true, how: 'invite' };
       const e = await read(r);

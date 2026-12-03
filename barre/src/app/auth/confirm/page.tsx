@@ -11,7 +11,7 @@ import { AuthFrame, AuthHeading } from '@/components/app/auth-frame';
 import { Button } from '@/components/ui';
 import { afterConfirm, parseConfirm, type Confirm } from '@/lib/auth/confirm-url';
 import { authMessage } from '@/lib/auth/messages';
-import { authClient, deviceStore } from '@/lib/auth/hosted-session';
+import { authClient, deviceStore, noteSignIn } from '@/lib/auth/hosted-session';
 
 const TITLE: Record<string, string> = {
   invite: 'Accept your invitation', recovery: 'Choose a new password', email_change: 'Confirm your new email',
@@ -42,6 +42,7 @@ export default function ConfirmPage() {
   refresh.current = hosted?.refresh;
   const finish = React.useCallback(async (type: string | null, next: string) => {
     history.replaceState(history.state, '', location.pathname + location.search);   // the token is spent: off the address bar
+    noteSignIn();
     await refresh.current?.();
     router.replace(afterConfirm({ type, next }));
   }, [router]);
