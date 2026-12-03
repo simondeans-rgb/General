@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Download, Trash2, Users } from 'lucide-react';
-import { Button, ErrorState } from '@/components/ui';
+import { Button, ErrorState, errorText } from '@/components/ui';
 import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
 import * as H from '@/lib/repos/hub';
@@ -52,15 +52,57 @@ export function ResourceRow({ r, canManage, classId, isOffice }: {
 
   React.useEffect(() => () => { if (url) storage.release(url); }, [url]);
 
+  // Hosted links live a minute (storage.urlLifetime). A video still playing,
+  // or seeked, after that asks again: a new link, from where it was.
+  const urlAt = React.useRef(0);
+  const renewing = React.useRef(false);
+  const stale = () => storage.urlLifetime != null && Date.now() - urlAt.current > (storage.urlLifetime - 10) * 1000;
+  const renewMedia = async (e: React.SyntheticEvent<HTMLMediaElement>) => {
+    const el = e.currentTarget;
+    if (!r.storage_path || storage.urlLifetime == null || renewing.current) return;
+    renewing.current = true;
+    const at = el.currentTime, playing = !el.paused;
+    try {
+      const fresh = await storage.resolve(r.storage_path, session);
+      if (!fresh) { setUrl(null); setFailed('That file is no longer available.'); return; }
+      urlAt.current = Date.now();
+      el.src = fresh;
+      el.currentTime = at;
+      if (playing) await el.play().catch(() => undefined);
+    } catch {
+      setFailed('Could not open that file.');
+    } finally {
+      setTimeout(() => { renewing.current = false; }, 5000);
+    }
+  };
+  // A document link opened after its minute is up: open a window now (so it
+  // is not blocked), then point it at a new link.
+  const openDocument = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!r.storage_path || !stale()) return;
+    e.preventDefault();
+    const w = window.open('about:blank', '_blank');
+    try {
+      const fresh = await storage.resolve(r.storage_path, session);
+      if (!fresh) { w?.close(); setUrl(null); setFailed('That file is no longer available.'); return; }
+      urlAt.current = Date.now();
+      setUrl(fresh);
+      if (w) { w.opener = null; w.location.href = fresh; }
+    } catch {
+      w?.close();
+      setFailed('Could not open that file.');
+    }
+  };
+
   const open = async () => {
     if (!r.storage_path || url) return;
     setOpening(true); setFailed(null);
     try {
       const got = await storage.resolve(r.storage_path, session);
       if (!got) throw new Error('That file is no longer available.');
+      urlAt.current = Date.now();
       setUrl(got);
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : 'Could not open that file.');
+      setFailed(e instanceof Error ? errorText(e) : 'Could not open that file.');
     } finally {
       setOpening(false);
     }
@@ -121,13 +163,13 @@ export function ResourceRow({ r, canManage, classId, isOffice }: {
       {url && (
         <div className="mt-3">
           {r.kind === 'video' && (
-            <video src={url} controls playsInline preload="metadata"
+            <video src={url} controls playsInline preload="metadata" onError={renewMedia}
                    {...(viewOnly ? { controlsList: 'nodownload', disablePictureInPicture: true,
                                      onContextMenu: (e: React.MouseEvent) => e.preventDefault() } : {})}
                    className="w-full rounded-[var(--radius-md)] bg-ink" />
           )}
           {r.kind === 'audio' && (
-            <audio src={url} controls className="w-full"
+            <audio src={url} controls className="w-full" onError={renewMedia}
                    {...(viewOnly ? { controlsList: 'nodownload', onContextMenu: (e: React.MouseEvent) => e.preventDefault() } : {})} />
           )}
           {r.kind !== 'video' && r.kind !== 'audio' && viewOnly && isImage && (
@@ -139,7 +181,7 @@ export function ResourceRow({ r, canManage, classId, isOffice }: {
             <p className="text-[0.8125rem] text-ink-3">This shows children, so it is view-only. Ask the studio if you need a copy.</p>
           )}
           {r.kind !== 'video' && r.kind !== 'audio' && !viewOnly && (
-            <a href={url} download={r.file_name ?? r.title} target="_blank" rel="noopener noreferrer"
+            <a href={url} download={r.file_name ?? r.title} target="_blank" rel="noopener noreferrer" onClick={openDocument}
                className="inline-flex items-center gap-2 text-sm font-medium text-accent-ink hover:underline">
               <Download className="size-4" aria-hidden />
               {r.file_name ?? 'Download'}

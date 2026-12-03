@@ -11,6 +11,7 @@ import { ResourceRow } from '@/components/app/resource-row';
 import { ClassNotices } from '@/components/app/class-notices';
 import { useRow, useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
+import { HOSTED } from '@/lib/db/mode';
 import { useSession } from '@/lib/auth/session';
 import {
   Beats, Button, EmptyState, ErrorState, Field, Input, Notice, Select, Skeleton, Spinner, FileField
@@ -18,7 +19,8 @@ import {
 import { SectionHead, StyleMark, ViewTabs } from '@/components/app/session-row';
 import { ClassUniform } from '@/components/app/uniform';
 import * as H from '@/lib/repos/hub';
-import { storage, formatBytes, kindForFile, probeDuration } from '@/lib/storage';
+import { storage, formatBytes, guessMime, kindForFile, probeDuration } from '@/lib/storage';
+import { uploadProblem } from '@/lib/storage-limits';
 import { cn } from '@/lib/cn';
 import { ChildrenQuestion, SavedConfirmation, consentKindFor, saveChildren } from '@/components/app/media-children';
 
@@ -179,6 +181,7 @@ function AddMaterial({ classId, className, isOffice, onClose }: {
   const [children, setChildren] = React.useState<string[]>([]);
   const [noneIdentifiable, setNoneIdentifiable] = React.useState(false);
   const [allStaff, setAllStaff] = React.useState(false);
+  const [progress, setProgress] = React.useState<number | null>(null);
   // N-06: with the school's setting on (the default), media of children is uploaded, never linked.
   const blockLinks = useRow<{ block_child_media_links: boolean }>(['sg-block-links'],
     `select block_child_media_links from studio where deleted_at is null limit 1`).data?.block_child_media_links ?? true;
@@ -201,36 +204,50 @@ function AddMaterial({ classId, className, isOffice, onClose }: {
       const duration = mode === 'file' ? await probeDuration(file!) : null;
 
       // One transaction: the resource, its bytes and its place in this class
-      // either all land or none of them do.
-      return runAs(session, async q => {
-        const [created] = await q<{ id: string; studio_id: string }>(H.CREATE_RESOURCE, [
-          classId, kind, title.trim(), description.trim() || null, category.trim() || null,
-          mode === 'link' ? url.trim() : null, duration, forStudents, forGuardians,
-          !!showsAnswer, isOffice && allStaff,
-        ]);
-        if (!created) throw new Error('You cannot add material to this class.');
-        if (showsAnswer) {
-          await saveChildren(q, created.id, children);
-          if (isOffice && noneIdentifiable && children.length === 0) {
-            await q(H.UPDATE_RESOURCE_MEDIA, [created.id, true, true, allStaff]);
+      // either all land or none of them do. Hosted, each step is its own
+      // request: if the upload fails, the half-made material is removed below.
+      let made: string | null = null;
+      setProgress(null);
+      try {
+        return await runAs(session, async q => {
+          const [created] = await q<{ id: string; studio_id: string }>(H.CREATE_RESOURCE, [
+            classId, kind, title.trim(), description.trim() || null, category.trim() || null,
+            mode === 'link' ? url.trim() : null, duration, forStudents, forGuardians,
+            !!showsAnswer, isOffice && allStaff,
+          ]);
+          if (!created) throw new Error('You cannot add material to this class.');
+          made = created.id;
+          if (showsAnswer) {
+            await saveChildren(q, created.id, children);
+            if (isOffice && noneIdentifiable && children.length === 0) {
+              await q(H.UPDATE_RESOURCE_MEDIA, [created.id, true, true, allStaff]);
+            }
           }
-        }
 
-        if (mode === 'file') {
-          await storage.upload(file!, { q, resourceId: created.id, studioId: created.studio_id });
-        }
-        await q(H.ASSIGN_RESOURCE_TO_CLASS, [classId, created.id]);
-        const [status] = showsAnswer ? await q<H.ChildStatus>(H.RESOURCE_CHILD_STATUS, [created.id]) : [];
-        return { id: created.id, status: status ?? null };
-      });
+          if (mode === 'file') {
+            await storage.upload(file!, { q, resourceId: created.id, studioId: created.studio_id, onProgress: setProgress });
+          }
+          await q(H.ASSIGN_RESOURCE_TO_CLASS, [classId, created.id]);
+          const [status] = showsAnswer ? await q<H.ChildStatus>(H.RESOURCE_CHILD_STATUS, [created.id]) : [];
+          return { id: created.id, status: status ?? null };
+        });
+      } catch (e) {
+        if (HOSTED && made) { const id = made; await runAs(session, q => q(H.DELETE_RESOURCE, [id])).catch(() => undefined); }
+        throw e;
+      } finally {
+        setProgress(null);
+      }
     },
     onSuccess: r => { setDone(r); qc.invalidateQueries({ queryKey: ['db'] }); },
   });
 
   const tooBig = !!file && file.size > storage.maxBytes;
+  // Hosted: the same type and size rules the server and the database apply, said before anyone waits.
+  const fileProblem = file && HOSTED ? uploadProblem(file.type || guessMime(file.name), file.size)?.message ?? null
+    : tooBig ? `That file is ${formatBytes(file!.size)} — the limit is ${formatBytes(storage.maxBytes)}.` : null;
   const linkBlocked = mode === 'link' && isMedia && !!showsAnswer && blockLinks;
   const valid = !linkBlocked && title.trim().length >= 2 && (!isMedia || showsAnswer !== null) && (
-    mode === 'file' ? !!file && !tooBig : /^https?:\/\/\S+$/.test(url.trim()));
+    mode === 'file' ? !!file && !fileProblem : /^https?:\/\/\S+$/.test(url.trim()));
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/30 sm:items-center sm:p-6" onClick={onClose}>
@@ -264,10 +281,10 @@ function AddMaterial({ classId, className, isOffice, onClose }: {
               {mode === 'file' ? (
                 <div className="space-y-1.5">
                   <FileField id="material-file" label={file ? 'Choose another file' : 'Choose a video, music or a document'}
-                    accept="video/*,audio/*,.pdf,.doc,.docx,image/*" onFiles={f => pick(f[0] ?? null)}
+                    accept={storage.accept} onFiles={f => pick(f[0] ?? null)}
                     chosen={file ? `${file.name} · ${formatBytes(file.size)}` : undefined}
                     hint={`Up to ${formatBytes(storage.maxBytes)}. Stored in ${storage.label}.`} />
-                  {tooBig && <p role="alert" className="text-[0.7812rem] text-critical">That file is {formatBytes(file!.size)} — the limit is {formatBytes(storage.maxBytes)}.</p>}
+                  {fileProblem && <p role="alert" className="text-[0.7812rem] text-critical">{fileProblem}</p>}
                 </div>
               ) : (
                 <>
@@ -348,7 +365,7 @@ function AddMaterial({ classId, className, isOffice, onClose }: {
             <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3 pb-safe sm:justify-end">
               {save.isPending && mode === 'file' && (
                 <p className="flex w-full items-center gap-2 text-[0.7812rem] text-ink-3 sm:mr-auto sm:w-auto">
-                  <Spinner className="size-3" /> Storing the file…
+                  <Spinner className="size-3" /> {progress != null && progress < 1 ? `Uploading ${Math.round(progress * 100)}%` : 'Storing the file…'}
                 </p>
               )}
               <Button className="flex-1 sm:flex-none" variant="ghost" onClick={onClose}>Cancel</Button>
