@@ -139,7 +139,27 @@ set: `{ sub: <user_account id>, role: 'authenticated', studio?, email? }`.
 `studio` is the one thing the browser may choose, and it only narrows (0032).
 No token is a signed-out visitor (`{ role: 'anon' }`), so `/join` and booking
 links still work. A token that does not verify is refused (401), not treated
-as signed out. See `docs/security/SECURITY-MODEL.md` §1.
+as signed out. A token whose Supabase session has ended (sign out everywhere,
+a password reset) is refused within 30 seconds (0090). See
+`docs/security/SECURITY-MODEL.md` §1.
+
+#### Signing in (hosted)
+
+| Page | What it does |
+|---|---|
+| `/signin` | password; or a link or code by email; "Forgot your password?"; "This is a shared device" |
+| `/auth/confirm` | where every sign-in email's link lands (`?next=` says where to go after); verifies the token when the person taps the button |
+| `/reset` | choosing a new password after an emailed reset link |
+| `/security` | Sign-in and security, for every role: the sign-in email, set or change a password, sign out here or everywhere |
+| `/invite` | an invitation: sign in with the invited address, accept, linked (0088) |
+
+The browser side is `src/lib/auth/hosted-session.tsx` (supabase-js, PKCE) with
+pure helpers beside it: `idle.ts` (inactivity sign-out: 30 minutes on a shared
+device, 8 hours for office roles), `device-storage.ts` (localStorage, or
+sessionStorage on a shared device), `confirm-url.ts` (reading an email link),
+`messages.ts` (Supabase's errors, including "too many requests", as plain
+sentences). Server routes: `/api/me`, `/api/db`, `/api/invite-email`
+(Supabase's admin invite, needs `SUPABASE_SERVICE_ROLE_KEY`).
 
 #### Migrations and files
 

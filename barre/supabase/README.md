@@ -72,6 +72,10 @@ safe to run twice. Use the direct connection or the session pooler for migration
 |---|---|
 | 0088 | hosted sign-in: `user_account.auth_user_id`, `app.link_auth_user` and `app.auth_session` (service role only), a guard so nobody links their own account, `app.schema_migrations` |
 | 0089 | saves that must land whole as one call: `app.save_class`, `app.create_first_timetable`, `app.create_student_with_consent` |
+| 0090 | sign-in security: `app.auth_session_live` (service role only: is a sign-in still current, for "sign out everywhere"), `app.invitation_to_email` and two columns on `studio_invitation` (emailing invitations through Supabase Auth) |
+
+`email-templates/` holds the sign-in emails to paste into Supabase (Authentication → Emails); see
+`docs/operations/HOSTING-SETUP.md`, "Sign-in emails".
 
 ## The app
 

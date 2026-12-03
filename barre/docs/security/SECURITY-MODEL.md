@@ -59,6 +59,7 @@ server    statement := allowlist[hash]           unknown hash → 400, nothing r
           begin [read only]                      'read' is read only, as in the demo
             set_config('statement_timeout', 15s)
             set local role service_role          look-up only
+            app.auth_session_live(who.sessionId) session ended (signed out everywhere) → 401   (0090)
             account := user_account where auth_user_id = who.authId
             set_config('request.jwt.claims', { sub: account, role: 'authenticated', studio?, email? }, true)
             set local role authenticated
@@ -91,6 +92,19 @@ server    statement := allowlist[hash]           unknown hash → 400, nothing r
 - **Unlinked users** run under their own Supabase id, which owns nothing: they
   see nothing, and can accept an invitation (which creates their account under
   that id; it is then linked).
+- **Ended sign-ins stop at once** (0090): a Supabase access token stays valid
+  for its hour even after "sign out everywhere" or a password reset has ended
+  its session. The server also checks the token's `session_id` against
+  `auth.sessions` (`app.auth_session_live`, service role only), caching a
+  live answer for 30 seconds, so an ended sign-in is refused within 30
+  seconds on every device (`tests/hosted-route.test.ts`, and end to end in
+  `scripts/hosted-e2e.mts`).
+- **Invitations by email** (0090): `POST /api/invite-email` asks Supabase Auth
+  (with the server-only secret key) to email an invitation. The person asking
+  must be able to see it (`app.invitation_to_email` as them: the school's
+  owners and administrators, Swayvo staff, or whoever made it), it must still
+  be usable, and one invitation is emailed at most once a minute and five
+  times in all, so nobody can use a school to flood an inbox.
 - **No token** is a signed-out visitor, `{ role: 'anon' }`: public pages
   (`/join`, booking and trial links) keep working through `app.public_*`.
 - **Reads are read only**, exactly as in the demo, so support viewing and
@@ -110,17 +124,34 @@ server    statement := allowlist[hash]           unknown hash → 400, nothing r
 anyone): can send any hash and parameters. They can run only the app's own
 statements, as themselves, so RLS and the definer functions decide exactly as
 in the test suite. Stolen token: as good as the session until it expires
-(Supabase default one hour; refresh tokens revocable by "sign out
-everywhere"). Forged token: refused. Compromised server or `DATABASE_URL`:
+(Supabase default one hour), or until "sign out everywhere" (Sign-in and
+security) ends the session, which the server notices within 30 seconds.
+Forged token: refused. Compromised server or `DATABASE_URL`:
 full access, as with any backend — keep it in Vercel's encrypted environment
 and rotate on suspicion. Transaction pooler: claims and role are `local` to
 each transaction, so nothing carries between requests on a shared connection.
 
-**Still needed before real data** (R-001, R-002): session timeout on shared
-family devices, a second factor for owners and safeguarding leads, rate limits
-on Supabase Auth itself (its dashboard settings) and on public forms, sign-in
-emails through Postmark, the provider webhooks behind signature checks, and
-the schema-wide revoke of default `public` execute (§8).
+**Sign-in on shared devices.** "This is a shared device" on /signin keeps the
+sign-in in sessionStorage (gone when the browser closes) and signs out after
+30 minutes without activity; owners, administrators and Swayvo staff are
+signed out after 8 hours without activity anywhere
+(`NEXT_PUBLIC_OFFICE_IDLE_MINUTES`). Both run in the browser
+(`src/lib/auth/idle.ts`, `device-storage.ts`); Supabase's own "inactivity
+timeout" and "time-box" session settings (Pro plan) are the server-side
+equivalent and can be set as well.
+
+**Sign-in emails** (`supabase/email-templates`): every link carries its token
+in the URL fragment to `/auth/confirm`, which spends it only when the person
+taps the button (a mail scanner that opens links cannot use it up) and works
+in any browser on any device. Redirects are limited to Supabase's Redirect
+URLs list: keep it to exact addresses in production (a wildcard over a
+shared hosting domain would let someone else's site receive sign-in links;
+HOSTING-SETUP.md, "Supabase Auth settings").
+
+**Still needed before real data** (R-001, R-002): a second factor for owners
+and safeguarding leads, rate limits on public forms, the provider webhooks
+behind signature checks, and the schema-wide revoke of default `public`
+execute (§8). Supabase Auth's own settings: see HOSTING-SETUP.md.
 
 ## 2. Row level security and definer functions
 
