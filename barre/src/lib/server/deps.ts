@@ -6,13 +6,27 @@
  *   NEXT_PUBLIC_SUPABASE_ANON_KEY  the project's public (anon) key
  *   SUPABASE_JWT_SECRET          optional: legacy HS256 signing secret (secret)
  *   SUPABASE_JWKS_URL            optional: where the signing keys are, if not the project's own
+ *   SUPABASE_SERVICE_ROLE_KEY    signs Storage URLs (files); without it file routes refuse (secret)
+ *   SUPABASE_STORAGE_BUCKET      optional: the private bucket, default `media`
+ *   CRON_SECRET                  the every-minute worker's shared secret, 32+ characters (secret)
+ *   CRON_RUN_TICK                optional: 1 = the worker also runs app.tick() (only without pg_cron)
+ *   STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET   Stripe signing secrets (secret)
+ *   POSTMARK_WEBHOOK_SECRET, RESEND_WEBHOOK_SECRET, TWILIO_TOKEN   delivery receipts (secret)
+ *   DELIVERY_*, POSTMARK_TOKEN, RESEND_API_KEY, TWILIO_*, VAPID_*   sending (docs/DELIVERY.md)
  */
 import { createRemoteJWKSet } from 'jose';
 import { ALLOWLIST } from '@/lib/db/allowlist.generated';
 import { confirmedEmail, makeVerifier, type Verifier } from './auth';
+import webpush from 'web-push';
+import { fromEnv, webPush } from '@/lib/delivery/providers';
 import { serverPool } from './pool';
 import type { DbDeps } from './db-route';
 import type { MeDeps } from './me-route';
+import type { FilesDeps } from './files-route';
+import type { CronDeps } from './cron-route';
+import type { ReceiptDeps } from './receipt-route';
+import type { StripeDeps } from './stripe-route';
+import { makeStorageAdmin, type StorageAdmin } from './storage-admin';
 
 let verifier: Verifier | null = null;
 function verify(): Verifier {
@@ -35,4 +49,40 @@ export const dbDeps = (): DbDeps => ({ pool: serverPool(), verify: verify(), all
 export const meDeps = (): MeDeps => ({
   pool: serverPool(), verify: verify(), log,
   confirmEmail: token => confirmedEmail(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '', token),
+});
+
+let storageAdmin: StorageAdmin | null | undefined;
+/** The Storage client, or null until SUPABASE_SERVICE_ROLE_KEY is set. */
+function storage(): StorageAdmin | null {
+  if (storageAdmin !== undefined) return storageAdmin;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  storageAdmin = url && key ? makeStorageAdmin({ url, serviceKey: key, bucket: process.env.SUPABASE_STORAGE_BUCKET || 'media' }) : null;
+  return storageAdmin;
+}
+
+export const filesDeps = (): FilesDeps => ({ pool: serverPool(), verify: verify(), storage: storage(), log });
+
+export const cronDeps = (): CronDeps => ({
+  pool: serverPool(), secret: process.env.CRON_SECRET, storage: storage(), log,
+  runTick: process.env.CRON_RUN_TICK === '1',
+  providers: q => {
+    const p: ReturnType<typeof fromEnv> = fromEnv(process.env);
+    // Phone notifications, once VAPID keys are set (npx web-push generate-vapid-keys).
+    if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+      webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? 'mailto:support@swayvo.example', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+      p.push = webPush((sub, payload) => webpush.sendNotification(sub, payload, { TTL: 3600 }),
+        async e => ((await q(`select * from app.push_keys($1)`, [e]))[0] as { p256dh: string; auth: string } | undefined) ?? null);
+    }
+    return p;
+  },
+});
+
+export const receiptDeps = (): ReceiptDeps => ({
+  pool: serverPool(), log,
+  secrets: { postmark: process.env.POSTMARK_WEBHOOK_SECRET, resend: process.env.RESEND_WEBHOOK_SECRET,
+             twilio: process.env.TWILIO_TOKEN, twilioUrl: process.env.TWILIO_STATUS_CALLBACK_URL },
+});
+
+export const stripeDeps = (): StripeDeps => ({
+  pool: serverPool(), log, secrets: [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET],
 });

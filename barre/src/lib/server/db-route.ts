@@ -82,7 +82,7 @@ export function forgetAccounts(authId?: string) { if (authId) accounts.delete(au
 /** The user_account id to run as. A linked Supabase user is their account; an
  *  unlinked one runs under their own Supabase id, which owns nothing (they
  *  see nothing) until they accept an invitation or are linked (0088). */
-async function accountFor(c: Conn, who: Identity): Promise<string | null> {
+export async function accountFor(c: Conn, who: Identity): Promise<string | null> {
   const hit = accounts.get(who.authId);
   if (hit && Date.now() - hit.at < ACCOUNT_TTL) return hit.sub;
   const { rows } = await c.query(
