@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, AlertTriangle, ArrowRight, Search, Send, Banknote, Ban, Undo2, Trash2, Wallet, CalendarRange, Download, FileMinus, Mail,
 } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { DetailPanel, DetailSection } from '@/components/app/detail-panel';
 import { RecordSheet } from '@/components/app/record-sheet';
@@ -131,10 +132,8 @@ function Billing() {
         <Button size="sm" aria-label="Billing runs" onClick={() => setRunning(true)}>
           <CalendarRange className="size-4" aria-hidden /> <span className="hidden sm:inline">Billing runs</span>
         </Button>
-        <Button size="sm" variant="primary" aria-label="New invoice" onClick={() => setCreating(true)}>
-          <Plus className="size-4" aria-hidden /> <span className="hidden sm:inline">New invoice</span>
-        </Button>
-      </div>}>
+      </div>}
+      primary={<PrimaryAction label="New invoice" onClick={() => setCreating(true)} />}>
       <div className="mx-auto max-w-[1240px] space-y-10">
         {/* The ledger's four figures. Two of them lead to the invoices that need action. */}
         <section aria-label={loc.current ? `Money at ${loc.current}` : 'Money at a glance'}>

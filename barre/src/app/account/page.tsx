@@ -237,7 +237,8 @@ function Team({ isOwner, studioId }: { isOwner: boolean; studioId?: string }) {
           <ul className="divide-y divide-line">
             {list.map(m => (
               <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-                <span className="min-w-0 flex-1">
+                {/* The person gets the full width on a phone; their controls go on the line below. */}
+                <span className="min-w-0 basis-full sm:basis-0 sm:flex-1 sm:min-w-[14rem]">
                   <span className="block truncate font-semibold">{m.full_name}{m.is_me && <span className="font-normal text-ink-3"> (you)</span>}</span>
                   <span className="block truncate text-[0.8125rem] text-ink-3">{m.email}{m.detail ? ` · ${m.detail}` : ''}</span>
                   {scopes.multi && staffRoles.includes(m.role) && (

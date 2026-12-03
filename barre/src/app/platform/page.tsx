@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, MailPlus, Trash2, Clock } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { DetailPanel, DetailSection, KeyValue } from '@/components/app/detail-panel';
 import { RecordSheet } from '@/components/app/record-sheet';
@@ -61,9 +62,7 @@ function Schools() {
 
   return (
     <Shell title="Schools" subtitle="Every dance school on Swayvo" allow={['platform']}
-      actions={<Button size="sm" variant="primary" onClick={() => setCreating(true)}>
-        <Plus className="size-4" aria-hidden /> New school
-      </Button>}>
+      primary={<PrimaryAction label="New school" onClick={() => setCreating(true)} />}>
       <div className="mx-auto max-w-[1240px] space-y-10">
         <section aria-label="Swayvo at a glance">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-6 border-b border-line pb-6 lg:grid-cols-4 lg:gap-x-0 lg:divide-x lg:divide-line">

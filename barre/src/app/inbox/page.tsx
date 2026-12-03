@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, PenSquare, Send, Plus } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { RecordSheet } from '@/components/app/record-sheet';
 import { Automations } from '@/components/app/automations';
@@ -52,10 +53,7 @@ function Inbox() {
   return (
     <Shell title="Inbox" allow={['owner', 'admin']}
       subtitle={threads.data ? (unread ? `${unread} unread from families` : 'All caught up') : undefined}
-      actions={<Button size="sm" variant="primary" onClick={() => setComposing(true)}>
-        <PenSquare className="size-4" aria-hidden /> <span className="hidden sm:inline">New message</span>
-        <span className="sm:hidden">New</span>
-      </Button>}>
+      primary={<PrimaryAction label="New message" icon={PenSquare} onClick={() => setComposing(true)} />}>
       <div className="mx-auto max-w-[1240px]">
         {/* Structured requests have their own queue; say so rather than
             splitting the office's attention across two unexplained places. */}

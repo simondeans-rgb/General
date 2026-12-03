@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Printer, ShieldAlert } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { Advanced } from '@/components/app/school-profile';
 import { RecordSheet } from '@/components/app/record-sheet';
@@ -44,7 +45,7 @@ export default function SafeguardingPage() {
   return (
     <Shell title="Safeguarding" help={<>Concerns any member of staff raises go only to you and your safeguarding lead, and every time one is opened it is logged. An allegation about a member of staff is never shown to that person. Staff checks (DBS, training, first aid) remind you 30 days before they expire. Retention settings decide how long leavers’ details are kept; a legal hold stops a child’s details being anonymised.</>}
       subtitle="Concerns raised by staff" allow={['owner', 'admin', 'teacher']}
-      actions={<Button size="sm" variant="primary" onClick={() => setRaising(true)}><ShieldAlert className="size-4" aria-hidden /> Record a concern</Button>}>
+      primary={<PrimaryAction label="Record a concern" icon={ShieldAlert} onClick={() => setRaising(true)} />}>
       <div className="mx-auto max-w-[1240px]"><div className="max-w-3xl space-y-10">
         {meQ.isLoading && <div role="status" aria-label="Loading"><Skeleton className="h-24" /></div>}
         {meQ.error != null && <ErrorState error={meQ.error} onRetry={() => meQ.refetch()} />}
