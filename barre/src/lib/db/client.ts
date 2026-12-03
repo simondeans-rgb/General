@@ -399,6 +399,8 @@ type HostedAuth = { token: () => Promise<string | null>; signedOut?: () => void 
 let hostedAuth: HostedAuth = { token: async () => null };
 /** The session layer (lib/auth/session.tsx) supplies the current access token. */
 export function setHostedAuth(a: HostedAuth) { hostedAuth = a; }
+/** The current access token, for the app's other server routes (files). */
+export function hostedAccessToken(): Promise<string | null> { return hostedAuth.token(); }
 
 const API = `${BASE}/api/db/`;
 

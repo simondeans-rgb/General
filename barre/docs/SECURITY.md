@@ -213,37 +213,48 @@ families: consent not given for N children".
   `app.resource_child_status`, which returns nothing to a family.
 
 The rule lives in `app.resource_ids_for_student` and the guardian and student
-policies on `resource`; `resource_file` and the bucket check below inherit it.
+policies on `resource`; `resource_file` and the hosted download check below inherit it.
 Tests: `tests/video-access.test.ts`.
 
 **No permanent URLs.** The demo stores files in the in-browser database and
 plays them from a `blob:` URL that is minted only after the read passed row
-level security and is revoked when the row closes. The hosted adapter
-(`src/lib/storage-hosted.ts`, wired up in `src/lib/storage.ts`) uses a
-**private** Supabase Storage bucket and signs a URL per Play that expires in
-60 seconds (never more than 5 minutes). It signs only after
-`app.can_read_media(object_key)` says yes, and refuses anything that comes
-back as an `/object/public/` URL. A link that has been handed out expires on
-its own soon after consent is withdrawn; a new one cannot be minted. The
-bucket's own policies call the same function, so the storage API itself
-refuses a direct read:
+level security and is revoked when the row closes.
 
-```sql
--- Supabase: run once per project. The bucket must be private.
-insert into storage.buckets (id, name, public) values ('media', 'media', false);
-create policy media_read on storage.objects for select to authenticated
-  using (bucket_id = 'media' and app.can_read_media(name));
-create policy media_write on storage.objects for insert to authenticated
-  with check (bucket_id = 'media' and app.is_staff(((storage.foldername(name))[1])::uuid));
-create policy media_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'media' and app.is_admin(((storage.foldername(name))[1])::uuid));
-```
+Hosted mode (migration 0092) keeps files in one **private** Supabase Storage
+bucket, `media`, that nobody can read or write with their own sign-in:
+restrictive policies deny `anon` and `authenticated` everything in it
+(`supabase/storage.sql`), and the bucket itself only takes the app's file
+types up to 50 MB. Only the app's server touches it, with the service role
+key (`SUPABASE_SERVICE_ROLE_KEY`, server only), and only after the database
+has said yes to the signed-in person — asked as that person, with the same
+claims and `authenticated` role as `/api/db` (`lib/server/files-route.ts`):
 
-`app.can_read_media` is `security invoker` on purpose: it reads
-`resource_file` under the caller's own policies. Objects whose row never
-committed (an upload that failed half way) are unreachable and should be
-removed by a nightly sweep. The hosted path has not been run against a real
-project from this build; its URL handling is unit-tested with a stubbed fetch.
+- **Upload** (`POST /api/files/upload/`, `/complete/`):
+  `app.file_upload_begin` lets the office, or the teacher who added that
+  material, in a school open for changes, upload one of the allowed types
+  within the size limit. The database makes the object key —
+  `<school>/<material>/<random uuid>.<ext>`, nothing from the file name —
+  and the server signs a one-off upload URL for that key only. The browser
+  sends the bytes straight to Storage. The server then asks Storage whether
+  the object arrived and how big it is, and `app.file_upload_finish` records
+  it (`resource_file.object_key`; no bytes) after checking that size and type
+  again. An upload never finished lapses after two hours and its object is
+  deleted by the worker.
+- **Download** (`POST /api/files/download/`): `app.file_download` is
+  `security invoker` on purpose — it reads `resource_file` and `resource`
+  under the caller's own row level security, so the consent rule above
+  applies. No row, no URL. Otherwise the server signs a URL that expires in
+  **60 seconds** (never more than 5 minutes; `/object/public/` URLs are
+  refused). A video or photo plays in place; a document downloads under its
+  name unless it shows children. A video still playing after a minute asks
+  for a new link (`resource-row.tsx`).
+- Withdrawing consent stops new links at once; one already handed out lapses
+  within a minute. Objects replaced, retired by the retention run (0059) or
+  never finished are queued in `media_deletion` and deleted from the bucket
+  by the every-minute worker (`/api/cron/deliver/`).
+
+Tests: `tests/hosted-files.test.ts` (with Storage stubbed), and the hosted
+end-to-end check uploads through the real form to a stand-in Storage server.
 
 **View, not download.** For families and students, media showing children
 has no download link: video plays with `controlslist="nodownload"`, no

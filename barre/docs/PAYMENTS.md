@@ -84,16 +84,15 @@ return Response.redirect(checkout.url!, 303);
 
 The amount comes from the database, never from the request.
 
-**2. `POST /api/stripe/webhook`**
-
-```ts
-const body = await req.text();
-if (!await verifyStripeSignature(body, req.headers.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET!))
-  return new Response('bad signature', { status: 400 });
-const event = JSON.parse(body);
-await asServiceRole(q => q(RECORD_EVENT_SQL, eventRecordParams(event)));
-return new Response('ok');
-```
+**2. `POST /api/stripe/webhook/`** — built (hosted build only:
+`src/app/api/stripe/webhook/route.hosted.ts`, `lib/server/stripe-route.ts`).
+The raw body is checked against `Stripe-Signature` with
+`STRIPE_WEBHOOK_SECRET` (or `STRIPE_CONNECT_WEBHOOK_SECRET` for the Connect
+endpoint), signed in the last five minutes; only then is it parsed and passed
+to `RECORD_EVENT_SQL` as `service_role`. 200 once recorded or a duplicate,
+400 for a bad signature, 503 with no secret set, 500 if the database failed
+(Stripe retries). Use the trailing slash in the endpoint URL. Tested with
+locally signed payloads (`tests/hosted-jobs.test.ts`).
 
 `app.record_provider_event(provider, event_id, type, payload)` (migration
 0074) is executable by `service_role` only and does all of the ledger work:

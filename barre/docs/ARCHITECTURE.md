@@ -119,7 +119,7 @@ retry, or the screen, puts it right):
 
 | Where | Statements | If it stops after the first |
 |---|---|---|
-| `class/page.tsx` add material | resource, children, media flag, file, class link, status | material not yet linked to the class: invisible, delete and add again. The file upload moves to Storage in B4 and this becomes one call there. |
+| `class/page.tsx` add material | resource, children, media flag, file, class link, status | material not yet linked to the class: invisible, delete and add again. If the upload fails, the screen removes the half-made material itself (hosted only). |
 | `events/page.tsx` save an exam | event, then exam details | the exam has no board yet; saving again sets it |
 | `teach/feedback` save and share | save, then share | saved but not shared; share again |
 | `enrolment-actions.tsx` move class | transfer, then tell the family | moved, message not sent |
@@ -139,7 +139,27 @@ set: `{ sub: <user_account id>, role: 'authenticated', studio?, email? }`.
 `studio` is the one thing the browser may choose, and it only narrows (0032).
 No token is a signed-out visitor (`{ role: 'anon' }`), so `/join` and booking
 links still work. A token that does not verify is refused (401), not treated
-as signed out. See `docs/security/SECURITY-MODEL.md` §1.
+as signed out. A token whose Supabase session has ended (sign out everywhere,
+a password reset) is refused within 30 seconds (0090). See
+`docs/security/SECURITY-MODEL.md` §1.
+
+#### Signing in (hosted)
+
+| Page | What it does |
+|---|---|
+| `/signin` | password; or a link or code by email; "Forgot your password?"; "This is a shared device" |
+| `/auth/confirm` | where every sign-in email's link lands (`?next=` says where to go after); verifies the token when the person taps the button |
+| `/reset` | choosing a new password after an emailed reset link |
+| `/security` | Sign-in and security, for every role: the sign-in email, set or change a password, sign out here or everywhere |
+| `/invite` | an invitation: sign in with the invited address, accept, linked (0088) |
+
+The browser side is `src/lib/auth/hosted-session.tsx` (supabase-js, PKCE) with
+pure helpers beside it: `idle.ts` (inactivity sign-out: 30 minutes on a shared
+device, 8 hours for office roles), `device-storage.ts` (localStorage, or
+sessionStorage on a shared device), `confirm-url.ts` (reading an email link),
+`messages.ts` (Supabase's errors, including "too many requests", as plain
+sentences). Server routes: `/api/me`, `/api/db`, `/api/invite-email`
+(Supabase's admin invite, needs `SUPABASE_SERVICE_ROLE_KEY`).
 
 #### Migrations and files
 
@@ -147,12 +167,28 @@ Migrations reach a hosted database with `scripts/supabase-apply.mts`, which
 applies only those newer than `app.schema_migrations` records (or prints them
 as SQL for the SQL Editor or the Management API): see `supabase/README.md`.
 
-Files are the one place a further swap is needed (step B4): set `storage` in
-`src/lib/storage.ts` to `hostedStorageAdapter({...})`, which keeps uploads in a
-private Supabase Storage bucket and plays them through signed URLs that expire
-in 60 seconds. `resource_file` then holds the object key instead of the bytes.
-The bucket policies are in docs/SECURITY.md, "Media of children". No public
+Files (B4): in hosted mode `storage` in `src/lib/storage.ts` is the hosted
+adapter. The bytes go from the browser straight to a private Supabase Storage
+bucket through a one-off upload URL, and are read through URLs that expire in
+60 seconds; both are signed by the server (`/api/files/upload/`, `/complete/`,
+`/download/`, with `SUPABASE_SERVICE_ROLE_KEY`) only after the database said
+yes to the signed-in person (migration 0092). `resource_file` holds the object
+key instead of the bytes. The bucket denies everyone but the service role
+(`supabase/storage.sql`). See docs/SECURITY.md, "Media of children". No public
 bucket, and no permanent URL for a child's video, anywhere.
+
+#### Server jobs and webhooks (B5)
+
+| Route | Called by | Proof | Does |
+|---|---|---|---|
+| `/api/cron/deliver/` | pg_cron + pg_net every minute (0091), or Vercel Cron | `Authorization: Bearer <CRON_SECRET>` | sends the email/text/push queue; deletes media due to go; `app.tick()` too when `CRON_RUN_TICK=1` |
+| `/api/delivery/receipt/<provider>/` | Postmark, Resend, Twilio | each provider's own (Basic auth, Svix, Twilio signature) | `app.delivery_receipt`, idempotent |
+| `/api/stripe/webhook/` | Stripe | `Stripe-Signature`, `STRIPE_WEBHOOK_SECRET` / `STRIPE_CONNECT_WEBHOOK_SECRET` | `app.record_provider_event`, once per event |
+
+`app.tick()` itself runs inside Postgres every minute (pg_cron job
+`swayvo-tick`). These routes act for no one in particular, so each statement
+runs as `service_role` in its own transaction (`lib/server/caller.ts`). See
+docs/DELIVERY.md, "The scheduler".
 
 ## Why selection lives in the query string
 
@@ -334,7 +370,7 @@ launchers, so treat install on devices as unverified until it is.
 |---|---|---|
 | Card payments | `lib/payments/stripe.ts`: event mapping, signature check, Checkout params; `app.apply_provider_event` (service role only, idempotent) | Two server routes — see docs/PAYMENTS.md |
 | Email / SMS / push | `comm_channel` on every message; `outbound_message` queue for people without accounts | A delivery worker that sends `queued` rows |
-| Scheduler | `app.run_automations(studio)` | A cron calling it as `service_role` |
+| Scheduler | `app.tick()` (all of a school's jobs) | pg_cron every minute (0091); the worker route sends the queue |
 | AI assistant | `lib/assistant`: the `AssistantBackend` contract; Cmd-K routes questions to saved views | A backend whose every query runs through the caller's session |
 | Studio Pulse | Five live component rates; `lib/pulse/score.ts` computes the composite and withholds it below 180 days of history | Nothing — it switches itself on |
 | Mobile apps | Queries are plain SQL over one adapter; business rules live in Postgres; the offline queue takes injected storage | An Expo app reuses `lib/repos`, `lib/payments`, `lib/offline` |

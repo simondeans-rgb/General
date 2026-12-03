@@ -1,0 +1,45 @@
+/**
+ * Stripe's webhook: POST /api/stripe/webhook/. Server only.
+ *
+ * The raw body is checked against the Stripe-Signature header with
+ * STRIPE_WEBHOOK_SECRET (the platform's endpoint) or
+ * STRIPE_CONNECT_WEBHOOK_SECRET (the Connect endpoint, events from schools'
+ * accounts) — either may be set, and an event must verify with one of them,
+ * signed in the last five minutes (lib/payments/stripe.ts). Only then is it
+ * parsed, and recorded by app.record_provider_event (0074) as service_role:
+ * once per event id, so Stripe's retries are harmless, and payments,
+ * failures, refunds and disputes are applied or filed for the office.
+ *
+ * Answers: 200 once recorded (or a duplicate); 400 if the signature does not
+ * verify or the body is not an event; 503 with no secret configured; 500 if
+ * the database failed — Stripe then retries, which is what we want.
+ */
+import { withService } from './caller';
+import type { PoolLike } from './db-route';
+import { RECORD_EVENT_SQL, eventRecordParams, verifyStripeSignature } from '../payments/stripe';
+
+export type StripeDeps = { pool: PoolLike; secrets: (string | undefined)[]; log?: (msg: string, err?: unknown) => void; now?: () => number };
+
+export async function handleStripeWebhook(body: string, signature: string | null, deps: StripeDeps): Promise<{ status: number; json: unknown }> {
+  const secrets = deps.secrets.filter((s): s is string => !!s);
+  if (!secrets.length) return { status: 503, json: { error: 'NOT_READY: STRIPE_WEBHOOK_SECRET is not set on this server.' } };
+  if (body.length > 512_000) return { status: 413, json: { error: 'too large' } };
+  let ok = false;
+  for (const s of secrets) {
+    if (await verifyStripeSignature(body, signature, s, deps.now ? { now: deps.now() } : {})) { ok = true; break; }
+  }
+  if (!ok) return { status: 400, json: { error: 'signature does not verify' } };
+
+  let event: { id?: unknown; type?: unknown; data?: unknown };
+  try { event = JSON.parse(body); } catch { return { status: 400, json: { error: 'unreadable' } }; }
+  if (typeof event?.id !== 'string' || typeof event.type !== 'string' || !event.data) return { status: 400, json: { error: 'not an event' } };
+
+  try {
+    const [row] = await withService(deps.pool, q => q(RECORD_EVENT_SQL, eventRecordParams(event as { id: string; type: string })));
+    const result = (row?.result ?? {}) as { duplicate?: boolean; outcome?: string };
+    return { status: 200, json: { received: true, duplicate: !!result.duplicate, outcome: result.outcome ?? null } };
+  } catch (e) {
+    deps.log?.(`stripe event ${event.id} failed`, e);
+    return { status: 500, json: { error: 'try again' } };
+  }
+}

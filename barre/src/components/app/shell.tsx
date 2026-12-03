@@ -10,6 +10,7 @@ import {
   MoreHorizontal, MoreVertical, ChevronDown, FolderOpen, Receipt, BarChart3, Building2, Layers, KeyRound, ShieldCheck, LogOut, FileText, ShieldAlert, CircleHelp, Check,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { HOSTED } from '@/lib/db/mode';
 import { useSession, type Role } from '@/lib/auth/session';
 import { SwayvoLogo, SwayvoIcon } from './swayvo';
 import { SchoolMark, PoweredBy, useSchoolTheme, logoFor } from './brand';
@@ -61,7 +62,9 @@ const OFFICE_NAV: NavItem[] = [
           { href: '/safeguarding', label: 'Safeguarding' },
           { href: '/account', label: 'Brand' }, { href: '/account#plan', label: 'Plan' }, { href: '/account#people', label: 'People and access' },
           { href: '/account#data', label: 'Data and privacy', ownerOnly: true }, { href: '/account#history', label: 'History' },
-          { href: '/onboarding', label: 'Setup' }] },
+          { href: '/onboarding', label: 'Setup' },
+          // Each person's own sign-in (hosted; the demo has no passwords).
+          ...(HOSTED ? [{ href: '/security', label: 'Sign-in' }] : [])] },
 ];
 
 const NAV: Record<Role, NavItem[]> = {
@@ -281,7 +284,7 @@ export function Shell({
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{session.name}</p>
             <p className="text-[0.7812rem] capitalize text-ink-3">{session.support ? "Swayvo support" : session.platform ? "Swayvo platform" : session.role}</p>
-            <PersonSwitcher label="Switch person" />
+            <PersonSwitcher label={HOSTED ? 'Your sign-in' : 'Switch person'} />
           </div>
         </div>
       </aside>
@@ -342,7 +345,7 @@ export function Shell({
                   </button>
                 )}
                 {office && <span className="[&_.hidden.sm\:flex]:flex [&_.sm\:hidden]:hidden"><AssistantLauncher /></span>}
-                {!office && <span className="inline-flex min-h-11 items-center gap-2"><PersonSwitcher /> <PersonSwitcher label="Switch person" /></span>}
+                {!office && <span className="inline-flex min-h-11 items-center gap-2"><PersonSwitcher /> <PersonSwitcher label={HOSTED ? 'Your sign-in' : 'Switch person'} /></span>}
               </div>
               {!noSchoolSwitch && <SchoolSwitcher className="-mx-3" />}
             </div>
@@ -510,7 +513,7 @@ function MobileTabs({ nav, pathname, who }: { nav: NavItem[]; pathname: string; 
                 <PersonSwitcher />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{who}</span>
-                  <PersonSwitcher label="Switch person" />
+                  <PersonSwitcher label={HOSTED ? 'Your sign-in' : 'Switch person'} />
                 </span>
               </div>
             )}

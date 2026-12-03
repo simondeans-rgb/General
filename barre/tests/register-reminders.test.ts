@@ -5,13 +5,13 @@ import * as Q from '../src/lib/repos/dashboard';
 beforeAll(rebuild);
 afterAll(closeDb);
 
-// A class two days ago at 16:30 school time, with its register left open.
+// A class two days ago at 06:30 school time (a time no seeded class uses, whatever day it is), with its register left open.
 async function openSession(svc: any, opts: { closed?: boolean; cancelled?: boolean; start?: string } = {}) {
   const [s] = await svc(`insert into class_session (studio_id, class_id, starts_at, ends_at, status, register_closed_at)
       values ($1, $2, ((current_date - 2) + $5::time) at time zone 'Europe/London',
                       ((current_date - 2) + $5::time + interval '45 minutes') at time zone 'Europe/London',
               $3::session_status, case when $4 then now() end)
-      returning id`, [STUDIO_ID, CLASS.juniorTap, opts.cancelled ? 'cancelled' : 'scheduled', !!opts.closed, opts.start ?? '16:30']);
+      returning id`, [STUDIO_ID, CLASS.juniorTap, opts.cancelled ? 'cancelled' : 'scheduled', !!opts.closed, opts.start ?? '06:30']);
   return s.id as string;
 }
 // School-time instants relative to that class's day.
@@ -54,7 +54,7 @@ describe('reminders for registers left incomplete (0070)', () => {
   it('a closed or cancelled class never triggers a reminder', async () => {
     await asUser(USERS.owner, async (_q, svc) => {
       const closed = await openSession(svc, { closed: true });
-      const cancelled = await openSession(svc, { cancelled: true, start: '16:40' });
+      const cancelled = await openSession(svc, { cancelled: true, start: '06:40' });
       await run(svc, await at(svc, 2, '09:00'));
       expect(await svc(`select 1 from register_reminder where session_id = any($1)`, [[closed, cancelled]])).toHaveLength(0);
     });

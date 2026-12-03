@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { HOSTED } from '@/lib/db/mode';
 import { ArrowRight, ChevronRight, UserRoundX } from 'lucide-react';
 import { CalendarSubscribe } from '@/components/app/calendar-subscribe';
 import { TeacherWeek } from '@/components/app/teacher-week';
@@ -423,6 +424,11 @@ function RegisterOnlySetting({ on }: { on: boolean }) {
         </span>
       </label>
       {set.error != null && <ErrorState error={set.error} />}
+      {HOSTED && (
+        <Link href="/security" className="mt-2 inline-flex min-h-11 items-center text-[0.875rem] font-semibold text-accent-text hover:underline">
+          Sign-in and security: your password, and signing out of other devices
+        </Link>
+      )}
     </section>
   );
 }

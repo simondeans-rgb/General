@@ -289,7 +289,6 @@ describe('Home: Coming up per child, and clashes (U7, U8)', () => {
       const [cs] = await svc(`select cs.starts_at, cs.ends_at, c.name from class_session cs join class c on c.id = cs.class_id
           join enrolment e on e.class_id = c.id and e.student_id = $1 and e.status = 'active' and e.deleted_at is null
          where cs.starts_at > now() + interval '1 day' and cs.status = 'scheduled' and cs.deleted_at is null order by cs.starts_at limit 1`, [NIA]);
-      // Nothing else for Nia at that time in the seed.
       await svc(`update studio_event set deleted_at = now() where kind = 'private_lesson' and student_id = $1`, [NIA]);
       const [{ id: ev }] = await svc(`insert into studio_event (studio_id, kind, status, title, starts_at, ends_at, student_id, cost_minor)
           values ($1, 'private_lesson', 'published', 'Private lesson — Nia', $2::timestamptz + interval '15 minutes', $2::timestamptz + interval '45 minutes', $3, 3000) returning id`,
@@ -297,12 +296,14 @@ describe('Home: Coming up per child, and clashes (U7, U8)', () => {
       await svc(`insert into event_participant (studio_id, event_id, student_id, status) values ($1, $2, $3, 'confirmed')`, [STUDIO_ID, ev, NIA]);
       const from = new Date().toISOString(), to = new Date(Date.now() + 35 * 86400_000).toISOString();
       await as(svc, USERS.guardianA);
-      const clashes = (await q(F.MY_CLASHES, [from, to])).filter((c: any) => c.student_id === NIA);
+      // Only clashes involving this lesson: the seed may hold others for Nia on some days.
+      const lesson = (c: any) => c.student_id === NIA && [c.a_title, c.b_title].includes('Private lesson — Nia');
+      const clashes = (await q(F.MY_CLASHES, [from, to])).filter(lesson);
       expect(clashes).toHaveLength(1);
       expect([clashes[0].a_kind, clashes[0].b_kind].sort()).toEqual(['class', 'private_lesson']);
       expect([clashes[0].a_title, clashes[0].b_title]).toContain(cs.name);
       await svc(`update studio_event set starts_at = starts_at + interval '3 hours', ends_at = ends_at + interval '3 hours' where id = $1`, [ev]);
-      expect((await q(F.MY_CLASHES, [from, to])).filter((c: any) => c.student_id === NIA)).toHaveLength(0);
+      expect((await q(F.MY_CLASHES, [from, to])).filter(lesson)).toHaveLength(0);
       // Another family sees none of Nia's.
       await as(svc, USERS.guardianB);
       expect((await q(F.MY_CLASHES, [from, to])).some((c: any) => c.student_id === NIA)).toBe(false);

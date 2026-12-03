@@ -3,6 +3,7 @@
 import { MySchoolHero } from '@/components/app/school-hero';
 import * as React from 'react';
 import Link from 'next/link';
+import { HOSTED } from '@/lib/db/mode';
 import { ArrowRight } from 'lucide-react';
 import { Shell } from '@/components/app/shell';
 import { AbsenceDialog, MakeUpOffers } from '@/components/app/absence-report';
@@ -137,6 +138,7 @@ export default function LearnHome() {
             {([
               ['/learn/library', 'Videos and tracks', resources.data ? `${resources.data.length} to watch and practise with` : 'Practise between classes'],
               ['/learn/events', 'Shows and events', events.data ? `${events.data.length} coming up` : 'Shows, exams, competitions'],
+              ...(HOSTED ? [['/security', 'Sign-in and security', 'Your password, and signing out of other devices']] as const : []),
             ] as const).map(([href, title, body]) => (
               <Link key={href} href={href} className="group flex min-h-[56px] items-center gap-3 py-3">
                 <span className="min-w-0 flex-1">

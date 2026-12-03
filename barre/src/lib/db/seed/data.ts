@@ -448,7 +448,9 @@ update class_session set status = 'cancelled',
   push(`
 update class_session set teacher_id = '${STAFF.priya}'
  where id = (select cs.id from class_session cs join class c on c.id = cs.class_id
-              where c.teacher_id = '${STAFF.marcus}' and cs.starts_at > now()
+              where c.teacher_id = '${STAFF.marcus}' and c.name = 'Junior Tap' and cs.starts_at > now()
+              -- Junior Tap (Tuesday 16:30), beside Priya's own Modern Juniors at 16:00: the demo's
+              -- clash, on whatever day it is built. Marcus's "next class" was a Thursday on some days.
               order by cs.starts_at limit 1);`);
 
   return out.join('\n') + '\n' + buildMedicalBillingComms(ctx);

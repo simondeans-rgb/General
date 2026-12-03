@@ -8,7 +8,7 @@
  * token), and only when exactly one unlinked account has it (0088).
  */
 import { bearer, type Verifier } from './auth';
-import { forgetAccounts, type PoolLike } from './db-route';
+import { ENDED, forgetAccounts, sessionLive, type PoolLike } from './db-route';
 
 export type MeDeps = {
   pool: PoolLike;
@@ -37,6 +37,10 @@ export async function handleMe(authorization: string | null, deps: MeDeps): Prom
   try {
     await c.query('begin');
     await c.query('set local role service_role');
+    if (!await sessionLive(c, who)) {
+      await c.query('rollback');
+      return { status: 401, json: { error: ENDED } };
+    }
     let row = await session();
     if (!row) {
       const confirmed = await deps.confirmEmail(token);

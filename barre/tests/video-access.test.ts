@@ -2,7 +2,6 @@ import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { asUser, closeDb, commitAs, commitService, expectRejected, rebuild,
          USERS, STUDIO_ID, uid, NS } from './helpers';
 import * as H from '../src/lib/repos/hub';
-import { createHostedMedia, objectKeyFor, MEDIA_URL_TTL_SECONDS, MEDIA_URL_TTL_MAX } from '../src/lib/storage-hosted';
 
 /* Seeded people: Amir (Wright family, Hannah), Idris (Adeyemi, Joseph) and
    Kai (Doherty, Clare) are all in Senior Tap; Nia Wright is in Grade 3 Ballet,
@@ -244,41 +243,4 @@ describe('media showing named children reaches families only with consent', () =
   });
 });
 
-/* ==========================================================================
-   3. Hosted storage signs short-lived URLs and never a public one
-   ========================================================================== */
-describe('hosted storage hands out short-lived signed URLs only', () => {
-  const calls: { url: string; body?: string }[] = [];
-  const fakeFetch = (async (url: string, init?: RequestInit) => {
-    calls.push({ url, body: typeof init?.body === 'string' ? init.body : undefined });
-    return new Response(JSON.stringify({ signedURL: '/object/sign/media/s/r/x.mp4?token=abc' }), { status: 200 });
-  }) as unknown as typeof fetch;
-  const make = (canRead: boolean, ttlSeconds?: number) => createHostedMedia({
-    url: 'https://project.example.co', anonKey: 'anon', bucket: 'media',
-    accessToken: async () => 'token', canRead: async () => canRead, ttlSeconds, fetch: fakeFetch,
-  });
-
-  it('signs for a minute by default, and never longer than five', async () => {
-    calls.length = 0;
-    const url = await make(true).sign('s/r/x.mp4');
-    expect(url).toBe('https://project.example.co/storage/v1/object/sign/media/s/r/x.mp4?token=abc');
-    expect(calls[0]!.url).toContain('/storage/v1/object/sign/media/');
-    expect(JSON.parse(calls[0]!.body!).expiresIn).toBe(MEDIA_URL_TTL_SECONDS);
-    expect(make(true, 86_400).ttl).toBe(MEDIA_URL_TTL_MAX);
-    expect(MEDIA_URL_TTL_SECONDS).toBeLessThanOrEqual(60);
-  });
-
-  it('does not sign when the database says no, and refuses a public URL', async () => {
-    calls.length = 0;
-    expect(await make(false).sign('s/r/x.mp4')).toBeNull();
-    expect(calls).toHaveLength(0);
-    const publicFetch = (async () => new Response(JSON.stringify({ signedURL: '/object/public/media/s/r/x.mp4' }))) as unknown as typeof fetch;
-    const m = createHostedMedia({ url: 'https://p.example.co', anonKey: 'a', bucket: 'media',
-      accessToken: async () => 't', canRead: async () => true, fetch: publicFetch });
-    expect(await m.sign('s/r/x.mp4')).toBeNull();
-  });
-
-  it('keys objects under the school, so the bucket policy can check the uploader', () => {
-    expect(objectKeyFor('studio', 'res', 'Show night.MP4', 'abc')).toBe('studio/res/abc.mp4');
-  });
-});
+// Hosted storage (signed URLs, the bucket, uploads): tests/hosted-files.test.ts.
