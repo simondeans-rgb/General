@@ -72,6 +72,7 @@ safe to run twice. Use the direct connection or the session pooler for migration
 |---|---|
 | 0088 | hosted sign-in: `user_account.auth_user_id`, `app.link_auth_user` and `app.auth_session` (service role only), a guard so nobody links their own account, `app.schema_migrations` |
 | 0089 | saves that must land whole as one call: `app.save_class`, `app.create_first_timetable`, `app.create_student_with_consent` |
+| 0090 | sign-in security: `app.auth_session_live` (service role only: is a sign-in still current, for "sign out everywhere"), `app.invitation_to_email` and two columns on `studio_invitation` (emailing invitations through Supabase Auth) |
 | 0091 | the scheduler: `app.schedule_jobs()` (pg_cron: `app.tick()` and `app.cron_deliver()` every minute), `app.cron_deliver()` (pg_net → `/api/cron/deliver/`, secret from Vault). Schedules nothing where pg_cron is not enabled — then run `supabase/scheduler.sql` |
 | 0092 | files in hosted mode: `file_upload` (pending uploads, service role only), `app.file_upload_begin` / `_finish` / `app.file_download` (the permission decisions), the deletion queue's worker functions. The bucket itself: `supabase/storage.sql` |
 
@@ -81,6 +82,9 @@ Two scripts that are not migrations, because they touch Supabase's own schemas (
 once in the SQL Editor after 0091/0092 are applied: `storage.sql` (the private `media` bucket, deny-all for everyone but
 the service role) and `scheduler.sql` (pg_cron and pg_net, the worker's secret in Vault, the jobs). Both say how to check
 them. `docs/operations/HOSTING-SETUP.md`, "Files and the scheduler on a project", has the order.
+
+`email-templates/` holds the sign-in emails to paste into Supabase (Authentication → Emails); see
+`docs/operations/HOSTING-SETUP.md`, "Sign-in emails".
 
 ## The app
 

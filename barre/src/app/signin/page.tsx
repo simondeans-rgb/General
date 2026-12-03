@@ -7,15 +7,22 @@ import { ArrowRight, Mail } from 'lucide-react';
 import { useSession } from '@/lib/auth/session';
 import { HOSTED } from '@/lib/db/mode';
 import { ROLE_HOME } from '@/components/app/shell';
-import { SignInBrand } from '@/components/app/sign-in-brand';
 import { useSchoolTheme } from '@/components/app/brand';
-import { takeNext } from '@/lib/auth/next';
-import { Button, Field, Input } from '@/components/ui';
+import { AuthFrame, AuthHeading, Tick } from '@/components/app/auth-frame';
+import { peekNext, rememberNext, takeNext } from '@/lib/auth/next';
+import { safeNext } from '@/lib/auth/confirm-url';
+import { SHARED_IDLE_MINUTES, spell } from '@/lib/auth/idle';
+import { Button, Field, Input, StatusLine } from '@/components/ui';
 
 /**
- * Sign in (hosted build): email and password, or a link by email. Who the
- * person is in Swayvo is decided by the server from the verified sign-in;
- * someone whose email no school has invited is told so, kindly.
+ * Sign in (hosted build): email and password, or a link or code by email,
+ * and "Forgot your password?". Who the person is in Swayvo is decided by the
+ * server from the verified sign-in; someone whose email no school has
+ * invited is told so, kindly.
+ *
+ * Supabase limits how often sign-in can be tried and how many emails go out
+ * (Authentication → Rate Limits); its "too many" answers are shown as plain
+ * sentences (lib/auth/messages.ts), and sending again waits a minute.
  *
  * The demo build has no passwords: this page sends people to the person
  * picker instead.
@@ -23,7 +30,22 @@ import { Button, Field, Input } from '@/components/ui';
 export default function SignInPage() {
   const { session, loaded, hosted, signOut } = useSession();
   const router = useRouter();
+  const [why, setWhy] = React.useState<string | null>(null);
   useSchoolTheme(null);
+
+  React.useEffect(() => {
+    if (!HOSTED) return;
+    const q = new URLSearchParams(location.search);
+    // An invitation (or any page) that asked for a sign-in, from a link.
+    const next = q.get('next');
+    if (next) rememberNext(safeNext(next));
+    const out = q.get('signed_out');
+    if (out === 'idle') {
+      const mins = Number(q.get('after'));
+      setWhy(`You were signed out after ${Number.isFinite(mins) && mins > 0 ? spell(mins * 60_000) : 'a while'} without activity. Sign in again to carry on.`);
+    } else if (out === 'everywhere') setWhy('You’re signed out on every device.');
+    else if (out === 'device') setWhy('You’re signed out on this device.');
+  }, []);
 
   React.useEffect(() => {
     if (!HOSTED) { router.replace('/'); return; }
@@ -37,74 +59,163 @@ export default function SignInPage() {
   }, [loaded, session, hosted?.unlinked, router]);
 
   return (
-    <main id="main" className="min-h-dvh bg-surface lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <SignInBrand />
-      <section aria-labelledby="signin-h" className="-mt-4 rounded-t-[20px] bg-surface px-5 pb-12 pt-7 sm:px-10 lg:mt-0 lg:rounded-none lg:px-16 lg:pt-14">
-        <div className="mx-auto max-w-md">
-          {!HOSTED || !loaded || session ? (
-            <h2 id="signin-h" className="font-display text-[1.625rem] font-[800] leading-tight [font-stretch:112%]">Sign in</h2>
-          ) : hosted?.unlinked ? (
-            <NotInvited email={hosted.email} onSignOut={() => { signOut(); }} />
-          ) : (
-            <SignInForm />
-          )}
-        </div>
-      </section>
-    </main>
+    <AuthFrame labelledBy="signin-h">
+      {!HOSTED || !loaded || session ? (
+        <AuthHeading id="signin-h">Sign in</AuthHeading>
+      ) : hosted?.unlinked ? (
+        <NotInvited email={hosted.email} onSignOut={() => { signOut(); }} />
+      ) : (
+        <SignInForm why={why} />
+      )}
+    </AuthFrame>
   );
 }
 
-function SignInForm() {
+type Mode = 'signin' | 'forgot' | 'link-sent' | 'reset-sent';
+const WAIT_BEFORE_RESEND = 60;
+
+function SignInForm({ why }: { why: string | null }) {
   const { hosted } = useSession();
+  const [mode, setMode] = React.useState<Mode>('signin');
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [busy, setBusy] = React.useState<'password' | 'link' | null>(null);
+  const [shared, setShared] = React.useState(false);
+  const [code, setCode] = React.useState('');
+  const [busy, setBusy] = React.useState<'password' | 'link' | 'code' | 'reset' | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [sent, setSent] = React.useState<string | null>(null);
+  const [wait, setWait] = React.useState(0);
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const errorId = error ? 'si-error' : undefined;
 
+  React.useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('forgot') === '1') setMode('forgot');
+    // From an invitation: the address it was sent to.
+    const e = q.get('email');
+    if (e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) setEmail(e);
+  }, []);
+  React.useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setWait(w => w - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [wait]);
+
+  const go = (m: Mode) => { setMode(m); setError(null); setCode(''); };
   const withPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid || !password || !hosted) return;
     setBusy('password'); setError(null);
-    setError(await hosted.signInWithPassword(email.trim(), password));
+    setError(await hosted.signInWithPassword(email.trim(), password, { shared }));
     setBusy(null);
   };
   const withLink = async () => {
     if (!valid || !hosted) { setError('Type your email address first.'); return; }
     setBusy('link'); setError(null);
-    const err = await hosted.sendMagicLink(email.trim());
-    if (err) setError(err); else setSent(email.trim());
+    const err = await hosted.sendMagicLink(email.trim(), { shared, next: peekNext() });
+    setBusy(null);
+    if (err) { setError(err); return; }
+    setWait(WAIT_BEFORE_RESEND);
+    go('link-sent');
+  };
+  const withCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const c = code.replace(/\s/g, '');
+    if (!hosted || !/^\d{6,10}$/.test(c)) { setError('Type the code from the email: numbers only.'); return; }
+    setBusy('code'); setError(null);
+    setError(await hosted.verifyEmailCode(email.trim(), c, { shared }));
     setBusy(null);
   };
+  const reset = async () => {
+    if (!valid || !hosted) { setError('Type your email address first.'); return; }
+    setBusy('reset'); setError(null);
+    const err = await hosted.sendPasswordReset(email.trim());
+    setBusy(null);
+    if (err) { setError(err); return; }
+    setWait(WAIT_BEFORE_RESEND);
+    go('reset-sent');
+  };
+  const problem = error && <p id="si-error" role="alert" className="text-[0.875rem] text-critical">{error}</p>;
+  const emailField = (
+    <Field label="Email" htmlFor="si-email" required>
+      <Input id="si-email" type="email" autoComplete="email" inputMode="email" value={email}
+             onChange={e => setEmail(e.target.value)} required aria-describedby={errorId} />
+    </Field>
+  );
 
-  if (sent) {
+  if (mode === 'link-sent' || mode === 'reset-sent') {
+    const link = mode === 'link-sent';
     return (
-      <div role="status">
-        <h2 id="signin-h" className="font-display text-[1.625rem] font-[800] leading-tight [font-stretch:112%]">Check your email</h2>
-        <p className="mt-2 text-[0.9375rem] text-ink-2">
-          We’ve sent a sign-in link to <span className="font-semibold text-ink">{sent}</span>. Open it on this device to sign in.
-          It works once, and only for a short while.
+      <div>
+        <AuthHeading id="signin-h">Check your email</AuthHeading>
+        <p role="status" className="mt-2 text-[0.9375rem] text-ink-2">
+          {link
+            ? <>We’ve sent a sign-in email to <span className="font-semibold text-ink">{email.trim()}</span>. Open the link in it, or type the code it gives below.</>
+            : <>If <span className="font-semibold text-ink">{email.trim()}</span> has a Swayvo sign-in, we’ve sent it a link to choose a new password. Open it on this device.</>}
+          {' '}It works once, and only for a short while. Not there? Check your spam folder.
         </p>
-        <Button className="mt-6" variant="ghost" onClick={() => setSent(null)}>Use a different email</Button>
+        {link && (
+          <form className="mt-6 space-y-4 border-t-2 border-ink pt-5" onSubmit={withCode} noValidate>
+            <Field label="Code from the email" htmlFor="si-code">
+              <Input id="si-code" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={12}
+                     onChange={e => setCode(e.target.value)} aria-describedby={errorId} className="tnum tracking-[0.2em]" />
+            </Field>
+            {problem}
+            <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy === 'code'} disabled={!code.trim() || busy !== null}>
+              Sign in with the code <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </form>
+        )}
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={() => go(link ? 'signin' : 'forgot')}>Use a different email</Button>
+          <Button variant="ghost" disabled={wait > 0 || busy !== null} loading={busy === 'link' || busy === 'reset'}
+                  onClick={() => { void (link ? withLink() : reset()); }}>
+            {wait > 0 ? `Send again in ${wait}s` : 'Send it again'}
+          </Button>
+        </div>
+        {!link && problem}
       </div>
+    );
+  }
+
+  if (mode === 'forgot') {
+    return (
+      <>
+        <AuthHeading id="signin-h">Choose a new password</AuthHeading>
+        <p className="mt-1 text-[0.9375rem] text-ink-2">Type the email you sign in with. We’ll send you a link to choose a new password.</p>
+        <form className="mt-6 space-y-4 border-t-2 border-ink pt-5" onSubmit={e => { e.preventDefault(); void reset(); }} noValidate>
+          {emailField}
+          {problem}
+          <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy === 'reset'} disabled={!valid || busy !== null}>
+            <Mail className="size-4" aria-hidden /> Email me a link
+          </Button>
+          <Button type="button" variant="ghost" className="w-full" onClick={() => go('signin')}>Back to sign in</Button>
+        </form>
+      </>
     );
   }
 
   return (
     <>
-      <h2 id="signin-h" className="font-display text-[1.625rem] font-[800] leading-tight [font-stretch:112%]">Sign in</h2>
+      <AuthHeading id="signin-h">Sign in</AuthHeading>
       <p className="mt-1 text-[0.9375rem] text-ink-2">Use the email your dance school has for you.</p>
+      {why && <StatusLine className="mt-4" tone="ink" title={why} />}
       <form className="mt-6 space-y-4 border-t-2 border-ink pt-5" onSubmit={withPassword} noValidate>
-        <Field label="Email" htmlFor="si-email" required>
-          <Input id="si-email" type="email" autoComplete="email" inputMode="email" value={email}
-                 onChange={e => setEmail(e.target.value)} required aria-describedby={error ? 'si-error' : undefined} />
-        </Field>
+        {emailField}
         <Field label="Password" htmlFor="si-password" hint="No password yet? Leave this empty and we’ll email you a link.">
           <Input id="si-password" type="password" autoComplete="current-password" value={password}
-                 onChange={e => setPassword(e.target.value)} />
+                 onChange={e => setPassword(e.target.value)} aria-describedby={errorId} />
         </Field>
-        {error && <p id="si-error" role="alert" className="text-[0.875rem] text-critical">{error}</p>}
+        <div className="-mt-1 text-right">
+          <button type="button" onClick={() => go('forgot')}
+                  className="min-h-[44px] text-[0.875rem] font-semibold text-accent-text underline-offset-4 hover:underline">
+            Forgot your password?
+          </button>
+        </div>
+        <Tick checked={shared} onChange={setShared} id="si-shared"
+              hint={`For a computer at the studio, or one other people use. You’ll be signed out when the browser closes, or after ${SHARED_IDLE_MINUTES} minutes without activity.`}>
+          This is a shared device
+        </Tick>
+        {problem}
         <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy === 'password'}
                 disabled={!valid || !password || busy !== null}>
           Sign in <ArrowRight className="size-4" aria-hidden />
@@ -124,7 +235,7 @@ function SignInForm() {
 function NotInvited({ email, onSignOut }: { email: string | null; onSignOut: () => void }) {
   return (
     <div>
-      <h2 id="signin-h" className="font-display text-[1.625rem] font-[800] leading-tight [font-stretch:112%]">Ask your school to invite you</h2>
+      <AuthHeading id="signin-h">Ask your school to invite you</AuthHeading>
       <p className="mt-2 text-[0.9375rem] text-ink-2">
         You’re signed in{email ? <> as <span className="font-semibold text-ink">{email}</span></> : null}, but no school on Swayvo
         has this email address yet.

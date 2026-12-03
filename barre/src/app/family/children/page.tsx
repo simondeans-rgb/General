@@ -5,6 +5,7 @@ import { StudentExams } from '@/components/app/exams';
 import { ChildUniform } from '@/components/app/uniform';
 import { PracticeLog } from '@/components/app/practice';
 import Link from 'next/link';
+import { HOSTED } from '@/lib/db/mode';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CalendarOff, Pencil, Sparkles, UserPlus } from 'lucide-react';
 import { ChildDetailsSheet } from '@/components/app/child-details-sheet';
@@ -150,6 +151,7 @@ export default function FamilyChildren() {
             ['/family/events', 'Shows and events', 'What’s coming up, and entries'],
             ['/family/enquiries', 'Requests', 'Private lessons, questions, medical updates'],
             ['/family/privacy', 'Privacy and your data', 'Who sees what, download your data, ask to delete'],
+            ...(HOSTED ? [['/security', 'Sign-in and security', 'Your password, and signing out of other devices']] : []),
           ].map(([href, title, body]) => (
             <Link key={href} href={href!} className="group flex min-h-[56px] items-center gap-3 py-3">
               <span className="min-w-0 flex-1">

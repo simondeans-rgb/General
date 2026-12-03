@@ -168,6 +168,8 @@ export async function buildAllowlist(): Promise<Built> {
   for (const sf of program.getSourceFiles()) {
     if (!sf.fileName.startsWith(src) || sf.fileName.endsWith('.generated.ts')) continue;
     if (sf.fileName.includes('/db/migrations/') || sf.fileName.includes('/db/seed/')) continue;
+    // The server's own statements (who is signed in, emailing an invitation) never come from the browser.
+    if (sf.fileName.includes('/lib/server/')) continue;
     const visit = (n: ts.Node) => {
       if ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateExpression(n))
           && !insideTemplate(n) && isSqlStatement(staticText(n))) {

@@ -6,7 +6,7 @@
  *   NEXT_PUBLIC_SUPABASE_ANON_KEY  the project's public (anon) key
  *   SUPABASE_JWT_SECRET          optional: legacy HS256 signing secret (secret)
  *   SUPABASE_JWKS_URL            optional: where the signing keys are, if not the project's own
- *   SUPABASE_SERVICE_ROLE_KEY    signs Storage URLs (files); without it file routes refuse (secret)
+ *   SUPABASE_SERVICE_ROLE_KEY    signs Storage URLs (files) and emails invitations; without it those refuse (secret)
  *   SUPABASE_STORAGE_BUCKET      optional: the private bucket, default `media`
  *   CRON_SECRET                  the every-minute worker's shared secret, 32+ characters (secret)
  *   CRON_RUN_TICK                optional: 1 = the worker also runs app.tick() (only without pg_cron)
@@ -27,6 +27,7 @@ import type { CronDeps } from './cron-route';
 import type { ReceiptDeps } from './receipt-route';
 import type { StripeDeps } from './stripe-route';
 import { makeStorageAdmin, type StorageAdmin } from './storage-admin';
+import { supabaseInviteSender, type InviteDeps } from './invite-email-route';
 
 let verifier: Verifier | null = null;
 function verify(): Verifier {
@@ -86,3 +87,10 @@ export const receiptDeps = (): ReceiptDeps => ({
 export const stripeDeps = (): StripeDeps => ({
   pool: serverPool(), log, secrets: [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET],
 });
+export const inviteDeps = (): InviteDeps => {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return {
+    pool: serverPool(), verify: verify(), log,
+    send: key ? supabaseInviteSender(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '') : null,
+  };
+};

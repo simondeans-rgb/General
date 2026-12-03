@@ -6,7 +6,7 @@
  */
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeDb, commitService, rebuild, USERS, FAMILY } from './helpers';
-import { handleDb, resetRateLimits, forgetAccounts, type DbDeps } from '../src/lib/server/db-route';
+import { handleDb, resetRateLimits, forgetAccounts, forgetSessions, type DbDeps } from '../src/lib/server/db-route';
 import { handleMe, type MeDeps } from '../src/lib/server/me-route';
 import { makeVerifier } from '../src/lib/server/auth';
 import { serverPool } from '../src/lib/server/pool';
@@ -46,7 +46,7 @@ beforeAll(async () => {
   }
 }, 120_000);
 afterAll(async () => { await serverPool().end(); await closeDb(); });
-beforeEach(() => { resetRateLimits(); forgetAccounts(); });
+beforeEach(() => { resetRateLimits(); forgetAccounts(); forgetSessions(); });
 
 describe('the allowlist', () => {
   it('browser and server hash statements the same way', async () => {
@@ -113,7 +113,8 @@ describe('who is asking', () => {
   });
 
   it('a token that does not verify is refused, not treated as anyone', async () => {
-    const forged = (await tok(AUTH.owner)).replace(/.$/, c => (c === 'A' ? 'B' : 'A'));
+    // Change a character well inside the signature (the last one may carry only padding bits).
+    const forged = (await tok(AUTH.owner)).replace(/(.)(.{10})$/, (_, c, rest) => (c === 'A' ? 'B' : 'A') + rest);
     const r = await call(STUDENTS, [], forged);
     expect(r.status).toBe(401);
     expect(error(r)).toMatch(/^SIGNED_OUT/);
@@ -222,5 +223,41 @@ describe('/api/me', () => {
   it('no token, or a bad one, is signed out', async () => {
     expect((await handleMe(null, me)).status).toBe(401);
     expect((await handleMe('Bearer x.y.z', me)).status).toBe(401);
+  });
+});
+
+describe('signing out everywhere', () => {
+  // Supabase keeps sign-in sessions in auth.sessions; "sign out everywhere"
+  // deletes them. The test database has no auth schema table, so make one.
+  const LIVE = '5e55e55e-0000-4000-8000-0000000000b1';
+  const ENDED_ID = '5e55e55e-0000-4000-8000-0000000000b2';
+  beforeAll(async () => {
+    await commitService(`create table if not exists auth.sessions (id uuid primary key, user_id uuid, not_after timestamptz)`);
+    await commitService(`insert into auth.sessions (id, user_id) values ($1, $2) on conflict do nothing`, [LIVE, AUTH.guardianA]);
+  });
+  afterAll(async () => { await commitService(`drop table if exists auth.sessions`); });
+  const sTok = (sid: string) => signRs(keys.privateKey, keys.kid, { sub: AUTH.guardianA, session_id: sid });
+
+  it('a token whose session is current works', async () => {
+    const r = await call(MY_CHILDREN, [], await sTok(LIVE));
+    expect(r.status).toBe(200);
+    expect(rows(r).length).toBeGreaterThan(0);
+  });
+
+  it('a token whose session was ended is refused at once, by /api/db and /api/me', async () => {
+    const t = await sTok(ENDED_ID);
+    const r = await call(MY_CHILDREN, [], t);
+    expect(r.status).toBe(401);
+    expect(error(r)).toMatch(/^SIGNED_OUT/);
+    const m = await handleMe(`Bearer ${t}`, { pool: serverPool(), verify: deps.verify, confirmEmail: async () => null });
+    expect(m.status).toBe(401);
+  });
+
+  it('ending a session stops the next request once the short cache has passed', async () => {
+    const t = await sTok(LIVE);
+    expect((await call(MY_CHILDREN, [], t)).status).toBe(200);
+    await commitService(`delete from auth.sessions where id = $1`, [LIVE]);
+    forgetSessions();   // stands in for the 30 seconds passing
+    expect((await call(MY_CHILDREN, [], t)).status).toBe(401);
   });
 });

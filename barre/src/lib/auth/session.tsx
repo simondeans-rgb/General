@@ -65,13 +65,29 @@ type Stored = { userId: string; role: Role; name: string; support?: SupportView;
  */
 export type Session = { userId: string; role: Role; name: string; platform: boolean; support?: SupportView; studio?: string } | null;
 
-/** Hosted mode only: real sign-in. */
+/** Hosted mode only: real sign-in. Methods that can fail return the sentence to show, or null. */
 export type HostedAuthCtx = {
   /** Signed in with Supabase, but no Swayvo account is linked to that email. */
   unlinked: boolean;
+  /** The address this person signs in with. */
   email: string | null;
-  signInWithPassword: (email: string, password: string) => Promise<string | null>;
-  sendMagicLink: (email: string) => Promise<string | null>;
+  /** Whether they have set a password here (otherwise they sign in by email link or code). */
+  passwordSet: boolean;
+  /** This device was marked shared at sign-in (signs out on close and after 30 minutes). */
+  shared: boolean;
+  /** How long without activity before this device signs out, or null for no limit. */
+  idleLimitMs: number | null;
+  signInWithPassword: (email: string, password: string, opts?: { shared?: boolean }) => Promise<string | null>;
+  /** `next`: where the emailed link should end up (an invitation, say). */
+  sendMagicLink: (email: string, opts?: { shared?: boolean; next?: string | null }) => Promise<string | null>;
+  /** The code printed in the sign-in email, typed instead of opening the link. */
+  verifyEmailCode: (email: string, code: string, opts?: { shared?: boolean }) => Promise<string | null>;
+  sendPasswordReset: (email: string) => Promise<string | null>;
+  /** Set or change the password. `needsCode`: Supabase emailed a code to type first (secure password change). */
+  updatePassword: (password: string, opts?: { nonce?: string; signOutOthers?: boolean }) => Promise<{ error: string | null; needsCode?: boolean }>;
+  sendReauthCode: () => Promise<string | null>;
+  /** Ends every sign-in, on every device, this one too. False if the others could not be reached. */
+  signOutEverywhere: () => Promise<boolean>;
   /** Ask the server again who this person is (after accepting an invitation). */
   refresh: () => Promise<void>;
 };

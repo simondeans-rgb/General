@@ -12,3 +12,10 @@ export function takeNext(): string | null {
     return v && v.startsWith('/') && !v.startsWith('//') ? v : null;
   } catch { return null; }
 }
+/** The page to return to, left in place (an emailed link carries it in its own URL). */
+export function peekNext(): string | null {
+  try {
+    const v = sessionStorage.getItem(KEY);
+    return v && v.startsWith('/') && !v.startsWith('//') ? v : null;
+  } catch { return null; }
+}

@@ -95,6 +95,26 @@ export async function accountFor(c: Conn, who: Identity): Promise<string | null>
   return sub;
 }
 
+/* ── Is the sign-in still current? ────────────────────────────────────────── */
+// A Supabase access token stays valid for its hour even after its session was
+// ended ("sign out everywhere", or a password reset that ends other sessions).
+// The server asks the database whether the token's session still exists
+// (0090), so an ended sign-in stops working within LIVE_TTL, not an hour.
+const live = new Map<string, number>();
+const LIVE_TTL = 30_000;
+export function forgetSessions() { live.clear(); }
+/** Call as a role that may run app.auth_session_live (service_role). */
+export async function sessionLive(c: Conn, who: Identity): Promise<boolean> {
+  if (!who.sessionId) return true;
+  const at = live.get(who.sessionId);
+  if (at && Date.now() - at < LIVE_TTL) return true;
+  const { rows } = await c.query(`select app.auth_session_live($1) as live`, [who.sessionId]);
+  const ok = rows[0]?.live === true;
+  if (ok) { if (live.size > 50_000) live.clear(); live.set(who.sessionId, Date.now()); }
+  return ok;
+}
+export const ENDED = 'SIGNED_OUT: you were signed out. Sign in again.';
+
 /* ── Values in and out ───────────────────────────────────────────────────── */
 /** Bytes travel as { $bytes: base64 } (lib/db/client.ts encodes them). */
 function decodeParam(v: unknown): unknown {
@@ -186,6 +206,10 @@ export async function handleDb(req: DbRequest, deps: DbDeps): Promise<DbResponse
     let claims: Record<string, unknown> = { role: 'anon' };
     if (who) {
       await c.query('set local role service_role');
+      if (!await sessionLive(c, who)) {
+        await c.query('rollback');
+        return fail(401, ENDED);
+      }
       const sub = await accountFor(c, who);
       if (sub) claims = { sub, role: 'authenticated', ...(studio ? { studio } : {}), ...(who.email ? { email: who.email } : {}) };
     }
