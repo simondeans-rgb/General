@@ -23,7 +23,13 @@ import { SignJWT } from 'jose';
 export type FakeUser = { id: string; email: string; password: string | null; confirmed: boolean; meta: Record<string, unknown> };
 export type Mail = { type: 'magiclink' | 'signup' | 'recovery' | 'invite'; email: string; redirectTo: string; tokenHash: string; code: string; at: number; used?: boolean };
 
-export async function startFakeAuth(o: { port: number; url: string; secret: string; dbUrl: string; serviceKey: string }) {
+/**
+ * `other` takes every request outside /auth/v1 (Supabase serves Auth, Storage
+ * and the rest from one origin): it gets the request unread, and answers it.
+ */
+export type OtherHandler = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>;
+
+export async function startFakeAuth(o: { port: number; url: string; secret: string; dbUrl: string; serviceKey: string; other?: OtherHandler }) {
   const users = new Map<string, FakeUser>();            // by email
   const refresh = new Map<string, { userId: string; sessionId: string }>();
   const outbox: Mail[] = [];
@@ -69,6 +75,7 @@ export async function startFakeAuth(o: { port: number; url: string; secret: stri
   const weak = (pw: unknown) => typeof pw !== 'string' || pw.length < 10;
 
   const server = createServer(async (req, res) => {
+    if (o.other && !/^\/auth\/v1(\/|$)/.test(new URL(req.url ?? '/', o.url).pathname)) return o.other(req, res);
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
         'access-control-allow-headers': '*', 'access-control-max-age': '600' });
