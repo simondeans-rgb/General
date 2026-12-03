@@ -90,15 +90,49 @@ The amount comes from the database, never from the request.
 const body = await req.text();
 if (!await verifyStripeSignature(body, req.headers.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET!))
   return new Response('bad signature', { status: 400 });
-const ev = toLedgerEvent(JSON.parse(body));
-if (ev) await asServiceRole(q => q(APPLY_EVENT_SQL, eventParams(ev)));
+const event = JSON.parse(body);
+await asServiceRole(q => q(RECORD_EVENT_SQL, eventRecordParams(event)));
 return new Response('ok');
 ```
 
-`app.apply_provider_event` is executable by `service_role` only, and is
-idempotent on `(provider, provider_ref)` — Stripe retries webhooks, and a
-retry must not take money twice. Refunds are recorded from `charge.refunded`
-as the cumulative refunded amount, so replays change nothing.
+`app.record_provider_event(provider, event_id, type, payload)` (migration
+0074) is executable by `service_role` only and does all of the ledger work:
+
+| Stripe event | What the ledger does |
+|---|---|
+| `checkout.session.completed`, `…async_payment_succeeded`, `payment_intent.succeeded` | Records the card payment against the invoice in its metadata. Money beyond what the invoice still wants is credit, applied to the family's other open invoices. |
+| `checkout.session.async_payment_failed`, `payment_intent.payment_failed` | Records the declined attempt (not money). It shows under **Payment exceptions** until the invoice is paid. |
+| `charge.refunded` | Records the refund (cumulative, so replays change nothing). As with the office's own refunds, money handed back is a **credit note** — the invoice stays settled and the family is not chased. |
+| `charge.refund.updated` / `refund.failed` with status `failed` | Takes the refund back off the ledger (the money never left) and lists **Refund failed**: the family is in credit until it is handed back another way. |
+| `charge.dispute.created` / `.updated` | Lists **Disputed**: respond with Stripe before its deadline. |
+| `charge.dispute.closed` | `lost`: the money is charged back, the invoice is owed again, listed as **Charged back**. `won`: nothing changes. |
+| A paid event naming no invoice we know | Kept as **unmatched** money for the school in its metadata (`studio_id`), for the office to match to a family. |
+| Anything else | Kept, ignored. |
+
+**Duplicates cannot double-count.** Every event is stored once by its event
+id: a retried webhook returns the first result (`duplicate: true`). The same
+payment reported by two event types is one payment (unique on
+`(provider, provider_ref)`). Payments the office records carry an
+idempotency key, one per opened form, so a double tap or a retry after a
+dropped connection records the money once.
+
+All of this is tested now, with the live connection still off
+(`tests/payment-exceptions.test.ts`, `tests/payment-reconciliation.test.ts`).
+`apply_provider_event` remains for callers that already translate events
+themselves (`toLedgerEvent`).
+
+## Payment exceptions (office, Billing)
+
+One queue on **Billing**, and an item on **Today** when it is not empty:
+declined cards, disputes, chargebacks, refunds that failed, money nobody
+can place (a bank line with no recognisable reference — the office can
+record one with **Money we can’t place**), and real money left over as
+credit after an overpayment. Each row says what happened, for whom, how
+much, and offers what resolves it: open the invoice, match the money to a
+family (and invoice), refund from the family's account, or mark it resolved
+with a note, which is kept in the school's history. A declined card clears
+itself once the invoice is paid. While cards are not connected, card rows
+in the demo data are marked "(demo)" and are left off Today.
 
 **Environment:** `STRIPE_SECRET_KEY` (server only), `STRIPE_WEBHOOK_SECRET`
 (server only), `NEXT_PUBLIC_PAYMENTS_PROVIDER=stripe`. Use test mode keys
@@ -110,8 +144,7 @@ as the cumulative refunded amount, so replays change nothing.
   automatic monthly invoicing is the next step and belongs in the scheduler.
 - **Card refunds from Swayvo.** They are made in Stripe, and arrive here via
   the webhook, so the ledger can never claim a refund the bank has not made.
-  A card-paid invoice can still be given a credit note held as credit on
-  account. Linking provider refunds to credit notes comes with card payments.
+  Each one is recorded as a credit note and a refund (0074).
 - **Due-date reminders on a schedule.** `app.notify_invoices_due()` is
   idempotent. In the demo it runs when a family opens the app; a server
   deployment should also call it from its scheduled job (`app.tick`).

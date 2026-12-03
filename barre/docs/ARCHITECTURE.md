@@ -22,31 +22,132 @@ same policies and the same seed run in both places:
 |---|---|---|
 | Engine | PGlite — Postgres compiled to WebAssembly | Postgres 16, or Supabase |
 | Storage | IndexedDB, per browser | Managed volume |
-| Identity | Pick a seeded person | Supabase Auth |
+| Identity | Pick a seeded person | Supabase Auth, verified by the server |
 | Policies | Identical | Identical |
 
 This is why the demo is worth trusting: it is not a mock with permissions
 sketched in the interface. Sign in as the tap teacher and `select * from
 medical_record` returns nothing, because the database refuses.
 
-The demo is also why `output: 'export'` is set. Everything is prerendered and
-runs client-side, which is what allows it to live on static hosting with no
-backend at all.
+The demo is also why `output: 'export'` is set — in the demo build only.
+Everything is prerendered and runs client-side, which is what allows it to
+live on static hosting with no backend at all.
 
-### Moving to a server
+### Hosted mode
 
-Three things change, and nothing else:
+One codebase, two builds, chosen at build time by `NEXT_PUBLIC_DATA_MODE`
+(`src/lib/db/mode.ts`):
 
-1. `src/lib/auth/session.tsx` — swap the persona picker for Supabase Auth. The
-   rest of the app only ever reads `session.userId`.
-2. `src/lib/db/client.ts` — swap the PGlite adapter for `@supabase/supabase-js`
-   or `pg`. `runAs`/`readAs` keep their signatures; the transaction wrapper that
-   sets `request.jwt.claims` becomes Supabase's own per-request behaviour.
-3. `next.config.ts` — drop `output: 'export'`.
+| | `demo` (default) | `hosted` |
+|---|---|---|
+| Build | static export (`output: 'export'`) | server (Vercel); route handlers on |
+| Database | PGlite in the browser | Supabase Postgres, reached only by the server |
+| Sign-in | pick a seeded person | Supabase Auth: password or magic link |
+| A read | `readAs` → PGlite, read-only transaction | `readAs` → `POST /api/db` `{ mode: 'read', hash, params }` |
+| A write | `runAs` → one PGlite transaction | each `q()` → `POST /api/db` `{ mode: 'write', … }` |
 
-Migrations move across as-is: `supabase db push` over `src/lib/db/migrations`.
+What changes, and nothing else:
 
-Files are the one place a fourth swap is needed: set `storage` in
+1. `src/lib/db/client.ts` — `readAs` / `runAs` keep their signatures. In hosted
+   mode each statement is sent as its **hash** and bound parameters, with the
+   Supabase access token; dates and bytes are revived so rows look exactly as
+   they do from PGlite.
+2. `src/lib/auth/session.tsx` — the persona picker stays for the demo; hosted
+   builds use `hosted-session.tsx` (supabase-js) and `/api/me` behind the same
+   `session` shape. `/signin` is the sign-in page.
+3. `next.config.ts` — `output: 'export'` only in demo mode. The server routes
+   are `src/app/api/db/route.hosted.ts` and `src/app/api/me/route.hosted.ts`:
+   `.hosted.ts` is a page extension only in hosted builds, so the static export
+   never sees a route it could not export.
+4. `src/lib/server/` — the server side: token verification (`auth.ts`), the
+   pool (`pool.ts`), the two handlers (`db-route.ts`, `me-route.ts`).
+
+#### Why an allowlist, and not SQL from the browser
+
+Every statement runs as `set local role authenticated` with
+`request.jwt.claims` set for the transaction. If the browser could send SQL of
+its choosing, one statement would undo that: `reset role` returns to the
+connection's own (privileged) role, and `select set_config('request.jwt.claims', …)`
+makes anyone anybody. So the browser never sends SQL. It sends the sha256 of
+the statement (first 16 hex digits); the server looks it up in
+`src/lib/db/allowlist.generated.ts` and runs that exact text with the
+parameters bound. A hash the server does not know is refused before anything
+runs (`UNKNOWN_QUERY`). The SQL text itself is not secret — it ships in the
+browser bundle as before — only which texts may run is enforced.
+
+The allowlist is built (`scripts/build-query-allowlist.mts`, run by the hosted
+build and checked by `tests/allowlist.test.ts`) two ways:
+
+- **runtime**: every module under `src/lib` that loads in Node is imported and
+  every exported SQL string (and SQL inside exported objects) is collected —
+  this resolves SQL composed with helpers, like billing's location filters;
+- **static**: every SQL string or template literal anywhere in `src/**` (in
+  `q(…)`, `readAs(…)`, `useRows(…)`, `useWrite(…)`, `sql=` props, local
+  constants) is collected. A template's `${…}` is resolved only through
+  module-level constants, conditionals between them and imported constants;
+  anything else fails the build, listing the line. (Three such statements
+  were rewritten as whole constants: calendar tokens, imports, onboarding counts.)
+
+**Completeness** is checked by running the app: `scripts/allowlist-crawl.mts`
+opens every role's main screens in the demo (the route list of the
+accessibility check, every tab, and records each list links to), collects
+every statement the browser's database ran — reads, and every statement inside
+writes — from `globalThis.__barreQueryLog`, and fails on any the allowlist
+lacks. `scripts/hosted-e2e.mts` does the same against the real server and fails
+on any refused request. **Residual risk:** a statement only reached by an
+action neither crawl performs, and built in a way the static pass cannot see
+(string concatenation with a run-time value), would be refused in hosted mode
+— a loud failure (an error on screen), never a security gap.
+
+#### Writes: one statement, one transaction
+
+A `runAs` callback may issue several `q()` calls with logic in between. In
+hosted mode each is its own request and transaction (there is no safe way to
+let the browser hold a transaction open). Where stopping half way would leave
+the data wrong, the save is one database call (migration 0089, security
+invoker so RLS applies as before):
+
+| Save | Was | Now |
+|---|---|---|
+| Class form (create / edit) | class, extras, sessions or reschedule: 3 statements | `app.save_class` (`C.SAVE_CLASS`) |
+| First timetable (onboarding) | location, term, style, then each class + sessions | `app.create_first_timetable` |
+| New child with the family's consent | student, then one statement per consent | `app.create_student_with_consent` |
+| One message to many families | one insert per family | one statement (`SEND_DIRECT_MANY`) |
+
+The rest issue more than one statement but are safe to stop part way (a
+retry, or the screen, puts it right):
+
+| Where | Statements | If it stops after the first |
+|---|---|---|
+| `class/page.tsx` add material | resource, children, media flag, file, class link, status | material not yet linked to the class: invisible, delete and add again. The file upload moves to Storage in B4 and this becomes one call there. |
+| `events/page.tsx` save an exam | event, then exam details | the exam has no board yet; saving again sets it |
+| `teach/feedback` save and share | save, then share | saved but not shared; share again |
+| `enrolment-actions.tsx` move class | transfer, then tell the family | moved, message not sent |
+| `absence-report.tsx`, `calendar-subscribe.tsx` | a read, one write | — (one write) |
+| `notifications.tsx` the office's tick | two independent jobs | the other runs next tick |
+| `inbox`, `class-notices`, `import-wizard`, `session-sheet` | one of several, by branch | — (one write) |
+
+In the demo all of these still run in one transaction, as before.
+
+#### Identity on the server
+
+`/api/db` verifies the `Authorization: Bearer` token (Supabase's JWKS, RS256 or
+ES256; or the legacy HS256 secret), requires issuer `<project>/auth/v1`,
+audience `authenticated`, an expiry and a non-anonymous user, then maps the
+Supabase user to `user_account.auth_user_id` (0088). Only then are the claims
+set: `{ sub: <user_account id>, role: 'authenticated', studio?, email? }`.
+`studio` is the one thing the browser may choose, and it only narrows (0032).
+No token is a signed-out visitor (`{ role: 'anon' }`), so `/join` and booking
+links still work. A token that does not verify is refused (401), not treated
+as signed out. See `docs/security/SECURITY-MODEL.md` §1.
+
+#### Migrations and files
+
+Migrations reach a hosted database with `scripts/supabase-apply.mts`, which
+applies only those newer than `app.schema_migrations` records (or prints them
+as SQL for the SQL Editor or the Management API): see `supabase/README.md`.
+
+Files are the one place a further swap is needed (step B4): set `storage` in
 `src/lib/storage.ts` to `hostedStorageAdapter({...})`, which keeps uploads in a
 private Supabase Storage bucket and plays them through signed URLs that expire
 in 60 seconds. `resource_file` then holds the object key instead of the bytes.

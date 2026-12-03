@@ -38,8 +38,11 @@ export function TimetableAdd({ here, onAdd }: { here: 'schedule' | 'classes' | '
   };
   return (
     <div ref={ref} className="relative">
-      <Button size="sm" variant="primary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <Plus className="size-4" aria-hidden /> Add <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} aria-hidden />
+      {/* Shell's primary slot: a "+" on a phone like every other screen's main action; the menu has the words. */}
+      <Button size="sm" variant="primary" aria-label="Add to the timetable" aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen(o => !o)} className="min-w-11 [@media(pointer:coarse)]:h-11">
+        <Plus className="size-4" aria-hidden /><span className="hidden sm:inline">Add</span>
+        <ChevronDown className={cn('hidden size-3.5 transition-transform sm:block', open && 'rotate-180')} aria-hidden />
       </Button>
       {open && (
         <div role="menu" aria-label="Add to the timetable"

@@ -3,7 +3,8 @@
 import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet, X } from 'lucide-react';
-import { Notice, Button, ErrorState, Input, Select, ViewTabs, StatusLine, FileField } from '@/components/ui';
+import { Notice, Button, Choice, ErrorState, Input, Select, ViewTabs, StatusLine, FileField } from '@/components/ui';
+import { cn } from '@/lib/cn';
 import { useRows } from '@/lib/query';
 import { money, dateShort } from '@/lib/format';
 import { inviteLink } from '@/lib/repos/platform';
@@ -90,9 +91,13 @@ const EXAM_FIELDS: typeof FIELDS = [...CHILD_FIELDS,
 type Kind = 'families' | 'classes' | 'balances' | 'invoices' | 'attendance' | 'exams';
 type Tab = 'classes' | 'families' | 'balances' | 'history' | 'invites';
 const HISTORY: Kind[] = ['invoices', 'attendance', 'exams'];
+/* Whole statements, not built at run time: hosted mode runs only SQL it knows (allowlist). */
 const FN: Record<Exclude<Kind, 'balances'>, string> = {
-  families: 'import_families', classes: 'import_classes', invoices: 'import_invoice_history',
-  attendance: 'import_attendance_history', exams: 'import_exam_results',
+  families: `select app.import_families($1::jsonb, $2) r`,
+  classes: `select app.import_classes($1::jsonb, $2) r`,
+  invoices: `select app.import_invoice_history($1::jsonb, $2) r`,
+  attendance: `select app.import_attendance_history($1::jsonb, $2) r`,
+  exams: `select app.import_exam_results($1::jsonb, $2) r`,
 };
 const KINDS: Record<Kind, { title: string; sub: string; fields: typeof FIELDS; unit: [string, string]; template: Record<string, string> }> = {
   families: { title: 'Import families', sub: 'One row per child, from a CSV file.', fields: FIELDS, unit: ['child', 'children'], template: {
@@ -120,7 +125,17 @@ const KINDS: Record<Kind, { title: string; sub: string; fields: typeof FIELDS; u
 type Check = { ok: boolean; rows: number; families?: number; children?: number; enrolled?: number; skipped?: number;
   medical?: number; classes?: number; sessions?: number; invoices?: number; credits?: number; owed_minor?: number; credit_minor?: number;
   records?: number; results?: number;
-  errors: { row: number; message: string }[]; warnings: { message: string }[] };
+  errors: { row: number; message: string }[]; warnings: { message: string }[];
+  // SW-014: the families review, and the completion report.
+  review?: Review[]; counts?: { new: number; invalid: number; duplicates: number; existing_families: number };
+  merged?: number; invalid?: number; already_here?: number; outcomes?: { row: number; child: string; outcome: string; detail: string | null }[];
+  file_owed_minor?: number; file_credit_minor?: number; skipped_owed_minor?: number; skipped_credit_minor?: number;
+  ledger_owed_minor?: number | null; ledger_credit_minor?: number | null; reconciled?: boolean | null };
+type Review = { row: number; status: 'new' | 'invalid' | 'duplicate_in_file' | 'child_exists' | 'family_exists';
+  reasons: string[]; child: string; match: string | null; default: 'merge' | 'skip' | null };
+const STATUS_WORD: Record<Review['status'], string> = {
+  new: 'New', invalid: 'Needs fixing', duplicate_in_file: 'Twice in the file', child_exists: 'Already here', family_exists: 'Family already here',
+};
 
 /**
  * Bring a school's families in from a spreadsheet (R-013): choose a CSV, match
@@ -147,6 +162,8 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
   const [map, setMap] = React.useState<Record<string, number | -1>>({});
   const [check, setCheck] = React.useState<Check | null>(null);
   const [done, setDone] = React.useState<Check | null>(null);
+  const [choices, setChoices] = React.useState<Record<number, 'merge' | 'skip'>>({});
+  const [skipInvalid, setSkipInvalid] = React.useState(false);
 
   const head = table[0] ?? [];
   const body = table.slice(1);
@@ -156,7 +173,7 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
   const mapped = new Set(Object.values(map).filter(i => i >= 0));
   const unmapped = head.map((h, i) => ({ h: h.trim() || `Column ${i + 1}`, i })).filter(c => !mapped.has(c.i)
     && body.some(r => (r[c.i] ?? '').trim() !== ''));
-  const switchKind = (k: Kind) => { setKind(k); setFile(null); setTable([]); setMap({}); setCheck(null); setDone(null); setAckUnmapped(false); };
+  const switchKind = (k: Kind) => { setKind(k); setFile(null); setTable([]); setMap({}); setCheck(null); setDone(null); setAckUnmapped(false); setChoices({}); setSkipInvalid(false); };
   const switchTab = (t: Tab) => { setTab(t); if (t !== 'invites') switchKind(t === 'history' ? 'invoices' : t); };
   // A school with no classes yet starts at step 1, the timetable (owners U11).
   const classCount = useRows<{ n: number }>(['import-class-count'], `select count(*)::int n from class where deleted_at is null`, [], { enabled: !asked });
@@ -169,7 +186,7 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
 
   const read = async (f: File) => {
     const t = parseCsv(await f.text());
-    setFile(f.name); setTable(t); setCheck(null); setDone(null); setAckUnmapped(false);
+    setFile(f.name); setTable(t); setCheck(null); setDone(null); setAckUnmapped(false); setChoices({}); setSkipInvalid(false);
     const used = new Set<number>();
     const guess: Record<string, number> = {};
     for (const fld of FIELDS) {
@@ -180,9 +197,13 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
   };
 
   const call = useMutation({
-    mutationFn: async (commit: boolean) => (await runAs(session, q => kind !== 'balances'
-      ? q<{ r: Check }>(`select app.${FN[kind]}($1::jsonb, $2) r`, [JSON.stringify(rows), commit])
-      : q<{ r: Check }>(`select app.import_opening_balances($1::jsonb, $2::date, $3, $4) r`,
+    mutationFn: async (commit: boolean) => (await runAs(session, q => kind === 'families'
+      // Families are reviewed row by row, then imported with the school's choices (SW-014).
+      ? (commit ? q<{ r: Check }>(`select app.import_families_reconciled($1::jsonb, $2::jsonb, $3) r`, [JSON.stringify(rows), JSON.stringify(choices), skipInvalid])
+                : q<{ r: Check }>(`select app.import_families_review($1::jsonb) r`, [JSON.stringify(rows)]))
+      : kind !== 'balances'
+      ? q<{ r: Check }>(FN[kind], [JSON.stringify(rows), commit])
+      : q<{ r: Check }>(`select app.import_opening_balances_reconciled($1::jsonb, $2::date, $3, $4) r`,
           [JSON.stringify(rows), asAt, commit, termBilled ? currentTerm?.id ?? null : null])))[0]!.r,
     onSuccess: (r, commit) => { if (commit) { setDone(r); qc.invalidateQueries({ queryKey: ['db'] }); } else setCheck(r); },
   });
@@ -208,12 +229,14 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
         {done ? (
           <div className="space-y-3 text-[0.875rem]">
             {kind === 'families' && <StatusLine title={`${plural(done.families, 'new family', 'new families')} and ${plural(done.children, 'child', 'children')}`}
-              detail={`${plural(done.enrolled, 'class place')} taken${done.medical ? `; ${plural(done.medical, 'medical note')} added to records` : ''}.${done.skipped ? ` ${plural(done.skipped, 'child was', 'children were')} already here and left alone.` : ''}`} />}
+              detail={`${plural(done.enrolled, 'class place')} taken${done.medical ? `; ${plural(done.medical, 'medical note')} added to records` : ''}.`} />}
+            {kind === 'families' && <FamiliesReport r={done} file={file} />}
             {kind === 'classes' && <StatusLine title={`${plural(done.classes, 'class', 'classes')} with ${plural(done.sessions, 'session')}`}
               detail={done.skipped ? `${plural(done.skipped, 'class was', 'classes were')} already here and left alone.` : 'They are on Classes and the Schedule now.'} />}
             {kind === 'balances' && <StatusLine
               title={`${plural(done.invoices, 'opening-balance invoice')} (${money(done.owed_minor ?? 0)}) and ${plural(done.credits, 'credit')} (${money(done.credit_minor ?? 0)})`}
               detail={`Each is labelled “Opening balance as at …” on the family’s account.${done.skipped ? ` ${plural(done.skipped, 'family', 'families')} already had an opening balance and ${done.skipped === 1 ? 'was' : 'were'} left alone.` : ''}`} />}
+            {kind === 'balances' && <BalancesReport r={done} file={file} />}
             {HISTORY.includes(kind) && <StatusLine
               title={kind === 'invoices' ? plural(done.invoices, 'past invoice') : kind === 'attendance' ? plural(done.records, 'attendance record') : plural(done.results, 'exam result')}
               detail={`${kind === 'invoices' ? 'They are on each family’s record, marked “Imported”. They are history only: balances, aged debt and billing runs do not use them.'
@@ -292,10 +315,20 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
                 </label>
               </section>
             )}
-            {check && (
+            {check && kind === 'families' && check.review && (
+              <FamiliesReview check={check} choices={choices} setChoices={setChoices} skipInvalid={skipInvalid} setSkipInvalid={setSkipInvalid} />
+            )}
+            {check && kind === 'balances' && check.ok && check.file_owed_minor != null && (
+              <p className="text-[0.875rem] text-ink-2">The file adds up to <b className="tnum font-semibold text-ink">{money(check.file_owed_minor)}</b> owed
+                and <b className="tnum font-semibold text-ink">{money(check.file_credit_minor ?? 0)}</b> credit.
+                {check.skipped_owed_minor || check.skipped_credit_minor ? ` ${money(check.skipped_owed_minor ?? 0)} owed and ${money(check.skipped_credit_minor ?? 0)} credit belong to families who already have an opening balance and will be left alone.` : ''}
+                {' '}After the import, the families’ accounts are checked against these totals.</p>
+            )}
+            {kind === 'balances' && <LedgerNow />}
+            {check && kind !== 'families' && (
               <section className="space-y-2" aria-live="polite">
                 {check.ok
-                  ? <StatusLine title={check.rows === 1 ? 'The row is fine' : `All ${plural(check.rows, 'row')} are fine`} detail={kind === 'families' ? `They make ${plural(check.families, 'family', 'families')}.` : undefined} />
+                  ? <StatusLine title={check.rows === 1 ? 'The row is fine' : `All ${plural(check.rows, 'row')} are fine`} />
                   : <Notice word="Check" tone="critical" title={`${check.errors.length} problem${check.errors.length === 1 ? '' : 's'} to fix in the file`} detail="Nothing has been imported." />}
                 {check.errors.length > 0 && (
                   <ul className="max-h-48 divide-y divide-line overflow-y-auto border-y border-line text-[0.8438rem]">
@@ -322,15 +355,145 @@ export function ImportWizard({ onClose, initial: asked }: { onClose: () => void;
                 onClick={() => call.mutate(false)}>
                 {missing.length ? `Match ${missing.map(m => m.label.toLowerCase()).join(', ')}` : 'Check the file'}
               </Button>
-              <Button className="flex-1 sm:flex-none" variant="primary" disabled={!check?.ok || (unmapped.length > 0 && !ackUnmapped)} loading={call.isPending && call.variables === true}
+              <Button className="flex-1 sm:flex-none" variant="primary"
+                disabled={!(check?.ok || (kind === 'families' && skipInvalid && (check?.counts?.invalid ?? 0) < (check?.rows ?? 0))) || (unmapped.length > 0 && !ackUnmapped)}
+                loading={call.isPending && call.variables === true}
                 onClick={() => call.mutate(true)}>
-                Import {plural(body.length, K.unit[0], K.unit[1])}
+                {kind === 'families' && check?.review
+                  ? `Import ${plural(check.review.filter(x => x.status === 'new'
+                      || ((x.status === 'family_exists' || x.status === 'child_exists') && (choices[x.row] ?? x.default) === 'merge')).length, 'row')}`
+                  : `Import ${plural(body.length, K.unit[0], K.unit[1])}`}
               </Button>
             </>}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Every row before anything is written (SW-014): what is new, what needs
+ * fixing and why, and what looks like someone already here — with the choice
+ * to merge or skip each of those.
+ */
+function FamiliesReview({ check, choices, setChoices, skipInvalid, setSkipInvalid }: {
+  check: Check; choices: Record<number, 'merge' | 'skip'>; setChoices: (f: (c: Record<number, 'merge' | 'skip'>) => Record<number, 'merge' | 'skip'>) => void;
+  skipInvalid: boolean; setSkipInvalid: (v: boolean) => void;
+}) {
+  const c = check.counts!;
+  const [show, setShow] = React.useState<'attention' | 'all'>('attention');
+  const list = check.review!.filter(r => show === 'all' || r.status !== 'new');
+  return (
+    <section className="space-y-3" aria-live="polite" aria-labelledby="imp-rev">
+      <h3 id="imp-rev" className="border-b border-ink pb-1.5 text-[0.875rem] font-semibold">What the file holds</h3>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {([['New', c.new], ['Family already here', c.existing_families], ['Possible duplicates', c.duplicates], ['Need fixing', c.invalid]] as const).map(([l, n]) => (
+          <div key={l}><dt className="text-[0.8125rem] text-ink-3">{l}</dt><dd className={cn('stat-number text-[1.375rem] leading-none', l === 'Need fixing' && n > 0 && 'text-critical')}>{n}</dd></div>
+        ))}
+      </dl>
+      {c.invalid > 0 && (
+        <label className="flex min-h-[44px] items-center gap-2 text-[0.875rem]">
+          <input type="checkbox" className="size-[18px] accent-[var(--color-accent)]" checked={skipInvalid} onChange={e => setSkipInvalid(e.target.checked)} />
+          Leave out the {plural(c.invalid, 'row')} that need fixing, and import the rest
+        </label>
+      )}
+      <ViewTabs label="Rows to show" value={show} onChange={setShow}
+        options={[['attention', `Need a look · ${check.review!.length - c.new}`], ['all', `All rows · ${check.review!.length}`]]} />
+      {list.length === 0 && <p className="text-[0.875rem] text-ink-3">Every row is new. Nothing needs a decision.</p>}
+      <ul className="max-h-[22rem] divide-y divide-line overflow-y-auto border-y border-line text-[0.8438rem]">
+        {list.map(r => {
+          const pick = choices[r.row] ?? r.default;
+          return (
+            <li key={r.row} className="grid gap-x-3 gap-y-1 py-2 sm:grid-cols-[4rem_minmax(0,1fr)_auto]">
+              <span className={cn('font-semibold tnum', r.status === 'invalid' ? 'text-critical' : 'text-ink-2')}>Row {r.row + 1}</span>
+              <span className="min-w-0">
+                <span className="font-semibold">{r.child || 'No child name'}</span>
+                <span className={cn('ml-2 text-[0.8125rem] font-semibold', r.status === 'invalid' ? 'text-critical' : r.status === 'new' ? 'text-positive' : 'text-caution')}>{STATUS_WORD[r.status]}</span>
+                {r.status === 'invalid' && <span className="block text-ink-2">{r.reasons.join('. ')}.</span>}
+                {r.match && <span className="block text-ink-3">{r.match}</span>}
+              </span>
+              {r.default && (
+                <Choice size="sm" label={`Row ${r.row + 1}: merge or skip`} value={pick}
+                  onChange={v => setChoices(cs => ({ ...cs, [r.row]: v }))}
+                  options={[{ value: 'merge', label: r.status === 'family_exists' ? 'Add to that family' : 'Merge' }, { value: 'skip', label: 'Skip' }]} />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-[0.8125rem] text-ink-3">Rows are numbered as in your spreadsheet, counting the heading row. Merging a child already here adds their classes, and medical notes only if none are recorded; nothing already here is overwritten.</p>
+      {check.warnings.map((w, i) => <p key={i} className="text-[0.8125rem] text-caution">{w.message}.</p>)}
+    </section>
+  );
+}
+
+/** What happened to every row, to keep (SW-014). */
+function FamiliesReport({ r, file }: { r: Check; file: string | null }) {
+  const outcomes = r.outcomes ?? [];
+  const download = () => downloadCsv(`swayvo-import-report-${new Date().toISOString().slice(0, 10)}.csv`, [
+    ...outcomes.map(o => ({ row: String(o.row + 1), child: o.child, outcome: o.outcome, detail: o.detail ?? '' })),
+    { row: '', child: 'Totals', outcome: `${r.children ?? 0} imported, ${r.merged ?? 0} merged, ${r.skipped ?? 0} skipped, ${r.invalid ?? 0} left out`,
+      detail: `${r.families ?? 0} new families; ${r.enrolled ?? 0} class places${file ? `; from ${file}` : ''}` },
+  ]);
+  return (
+    <section aria-labelledby="imp-rep" className="space-y-3">
+      <h3 id="imp-rep" className="border-b border-ink pb-1.5 text-[0.875rem] font-semibold">Import report</h3>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {([['Imported', r.children ?? 0], ['Merged', r.merged ?? 0], ['Skipped', (r.skipped ?? 0) + (r.already_here ?? 0)], ['Left out', r.invalid ?? 0]] as const).map(([l, n]) => (
+          <div key={l}><dt className="text-[0.8125rem] text-ink-3">{l}</dt><dd className="stat-number text-[1.375rem] leading-none">{n}</dd></div>
+        ))}
+      </dl>
+      {(r.invalid ?? 0) > 0 && <p className="text-caution">{plural(r.invalid, 'row')} needed fixing and {r.invalid === 1 ? 'was' : 'were'} left out. Fix them in the report and import just those rows.</p>}
+      <Button size="sm" onClick={download}><Download className="size-4" aria-hidden /> Download the report</Button>
+    </section>
+  );
+}
+
+/** The file's totals beside what reached the families' accounts (SW-014). */
+function BalancesReport({ r, file }: { r: Check; file: string | null }) {
+  const want = (r.file_owed_minor ?? 0) - (r.skipped_owed_minor ?? 0);
+  const wantCredit = (r.file_credit_minor ?? 0) - (r.skipped_credit_minor ?? 0);
+  const lines: [string, number, number | null | undefined, number][] = [
+    ['Owed', r.file_owed_minor ?? 0, r.ledger_owed_minor, r.skipped_owed_minor ?? 0],
+    ['Credit', r.file_credit_minor ?? 0, r.ledger_credit_minor, r.skipped_credit_minor ?? 0],
+  ];
+  const download = () => downloadCsv(`swayvo-opening-balances-report-${new Date().toISOString().slice(0, 10)}.csv`, lines.map(([l, f, led, sk]) => ({
+    what: l, 'in the file': (f / 100).toFixed(2), 'left alone (already had one)': (sk / 100).toFixed(2), 'on family accounts': ((led ?? 0) / 100).toFixed(2),
+    agrees: led === f - sk ? 'Yes' : 'No', file: file ?? '',
+  })));
+  return (
+    <section aria-labelledby="imp-rec" className="space-y-3">
+      <h3 id="imp-rec" className="border-b border-ink pb-1.5 text-[0.875rem] font-semibold">Do the totals agree?</h3>
+      <table className="w-full text-[0.875rem]">
+        <thead><tr className="text-left text-[0.8125rem] text-ink-3"><th scope="col" className="py-1 font-normal"><span className="sr-only">Amount</span></th>
+          <th scope="col" className="py-1 text-right font-normal">In the file</th><th scope="col" className="py-1 text-right font-normal">Left alone</th>
+          <th scope="col" className="py-1 text-right font-normal">On accounts</th></tr></thead>
+        <tbody className="divide-y divide-line">
+          {lines.map(([l, f, led, sk]) => (
+            <tr key={l}><th scope="row" className="py-1.5 text-left font-semibold">{l}</th>
+              <td className="tnum py-1.5 text-right">{money(f)}</td><td className="tnum py-1.5 text-right">{money(sk)}</td>
+              <td className="tnum py-1.5 text-right font-semibold">{money(led ?? 0)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {r.reconciled
+        ? <StatusLine title="The totals agree" detail={`${money(want)} owed and ${money(wantCredit)} credit reached the families’ accounts, as the file said.`} />
+        : <Notice word="Check" tone="caution" title="The totals do not agree" detail="Download the report and compare it with your previous system before sending any invoices." />}
+      <Button size="sm" onClick={download}><Download className="size-4" aria-hidden /> Download the report</Button>
+    </section>
+  );
+}
+
+/** What opening balances the ledgers hold already. */
+function LedgerNow() {
+  const q = useRows<{ families: number; owed_minor: number; invoiced_minor: number; still_owed_minor: number; credit_minor: number }>(
+    ['opening-balance-summary'], `select * from app.opening_balance_summary()`);
+  const s = q.data?.[0];
+  if (!s || !Number(s.families)) return null;
+  return (
+    <p className="text-[0.8125rem] text-ink-3">Already on your accounts: opening balances for {plural(Number(s.families), 'family', 'families')},
+      {' '}{money(s.owed_minor)} owed ({money(s.still_owed_minor)} still unpaid) and {money(s.credit_minor)} credit.</p>
   );
 }
 

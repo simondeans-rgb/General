@@ -211,14 +211,15 @@ with l as (
   union all
   select r.created_at, r.created_at::date, 'refund', i.number, r.reason, r.amount_minor
     from refund r join payment p on p.id = r.payment_id left join invoice i on i.id = p.invoice_id
-   where r.family_id = $1
+   where r.family_id = $1 and r.status = 'succeeded'
   union all
-  -- Refunds from before they were itemised, and card refunds from the provider.
+  -- Refunds from before they were itemised, and chargebacks. A refund that
+  -- failed (0074) is not money handed back.
   select p.updated_at, p.updated_at::date, 'refund', i.number, null,
-         p.refunded_minor - coalesce((select sum(r.amount_minor) from refund r where r.payment_id = p.id), 0)
+         p.refunded_minor - coalesce((select sum(r.amount_minor) from refund r where r.payment_id = p.id and r.status = 'succeeded'), 0)
     from payment p left join invoice i on i.id = p.invoice_id
    where p.family_id = $1 and p.deleted_at is null
-     and p.refunded_minor > coalesce((select sum(r.amount_minor) from refund r where r.payment_id = p.id), 0)
+     and p.refunded_minor > coalesce((select sum(r.amount_minor) from refund r where r.payment_id = p.id and r.status = 'succeeded'), 0)
 )
 select on_date, kind, ref, detail, amount_minor,
        sum(amount_minor) over (order by at, array_position(array['invoice','payment','credit','credit_note','refund'], kind)
@@ -412,3 +413,30 @@ export const ABSENCE_CREDIT_SETTING = `
 select id, absence_credit, absence_credit_fixed_minor, makeup_policy from studio where id in (select app.studio_ids()) limit 1`;
 export const SET_ABSENCE_CREDIT = `
 update studio set absence_credit = $2, absence_credit_fixed_minor = $3 where id = $1 returning id`;
+
+/* ── Payment exceptions and duplicate protection (0074, SW-018) ─────────── */
+/** As RECORD_PAYMENT, with an idempotency key ($6): one per opened form, so a
+ *  double tap or a retry after a dropped connection records the money once. */
+export const RECORD_PAYMENT_ONCE = `select app.record_payment($1, $2, $3, $4, $5, $6) as id`;
+
+export type PaymentExceptionKind = 'failed_card' | 'disputed' | 'charged_back' | 'refund_failed' | 'unmatched' | 'held_credit';
+export type PaymentException = {
+  key: string; kind: PaymentExceptionKind; family_id: string | null; family_name: string | null;
+  invoice_id: string | null; invoice_number: string | null; payment_id: string | null; unmatched_id: string | null;
+  source: string | null; amount_minor: string; happened_at: string | null; headline: string; detail: string | null;
+  action: 'open_invoice' | 'respond' | 'refund' | 'match' | 'credit';
+};
+const THIS_STUDIO = `(select id from studio where id in (select app.studio_ids()) limit 1)`;
+export const PAYMENT_EXCEPTIONS = `select * from app.payment_exceptions(${THIS_STUDIO})`;
+/** $1 studio, $2 amount, $3 'bank_transfer' | 'cash', $4 received on, $5 reference, $6 note, $7 key. */
+export const RECORD_UNMATCHED = `select app.record_unmatched_payment($1, $2, $3, $4::date, $5, $6, $7) as id`;
+export const RECORD_UNMATCHED_HERE = `select app.record_unmatched_payment(${THIS_STUDIO}, $1, $2, $3::date, $4, $5, $6) as id`;
+/** $1 unmatched payment, $2 family, $3 invoice (optional). */
+export const MATCH_UNMATCHED = `select app.match_unmatched_payment($1, $2, $3) as id`;
+export const RESOLVE_EXCEPTION = `select app.resolve_payment_exception($1, $2, $3)`;
+export const RESOLVE_EXCEPTION_HERE = `select app.resolve_payment_exception(${THIS_STUDIO}, $1, $2)`;
+/** A family's open invoices, for matching money to one. */
+export const FAMILY_OPEN_INVOICES = `
+select id, number, total_minor - paid_minor as owed_minor, due_on from invoice
+ where family_id = $1 and deleted_at is null and status in ('issued','part_paid','refunded') and total_minor > paid_minor
+ order by due_on nulls last, number`;

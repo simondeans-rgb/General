@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, AlertTriangle, ArrowRight, Search, Send, Banknote, Ban, Undo2, Trash2, Wallet, CalendarRange, Download, FileMinus, Mail,
 } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { DetailPanel, DetailSection } from '@/components/app/detail-panel';
 import { RecordSheet } from '@/components/app/record-sheet';
@@ -17,9 +18,12 @@ import { FamilyAccount } from '@/components/app/family-account';
 import { AbsenceCredits } from '@/components/app/absence-credit';
 import { PaymentRemindersSheet } from '@/components/app/payment-reminders';
 import { useLocationFilter } from '@/components/app/location-filter';
+import { Advanced, useSimpleMode } from '@/components/app/school-profile';
 import { cardPaymentsEnabled, invoiceState } from '@/lib/payments/invoice-status';
 import { paidAndCredited } from '@/lib/office-words';
 import { refreshAfterWrite } from '@/lib/write';
+import { newIdempotencyKey } from '@/lib/payments/idempotency';
+import { PaymentExceptions } from '@/components/app/payment-exceptions';
 import { announceSaved } from '@/lib/saved';
 import { useSession } from '@/lib/auth/session';
 import { useSelection } from '@/lib/use-selection';
@@ -78,6 +82,10 @@ function Billing() {
   const [query, setQuery] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [running, setRunning] = React.useState(false);
+  // Discount rules and the Xero file wait behind "Show advanced settings" in simpler mode (SW-028);
+  // billing a whole term stays to hand, as small schools bill termly too.
+  const sm = useSimpleMode();
+  const simple = sm.hide || !sm.settled;
   const [reminding, setReminding] = React.useState(false);
   // Schools with more than one location can narrow every list to one (UR-33).
   const atLoc = React.useMemo(() => (invoices.data ?? []).filter(i => !loc.current || (i.locations ?? []).includes(loc.current)),
@@ -120,14 +128,12 @@ function Billing() {
     <Shell title="Billing" help={<>Invoices for every family. Use <b>Billing runs</b> to raise a whole term’s (or month’s) invoices at once: check the drafts, then send them together. Discounts — sibling, multi-class and per-family bursaries — are applied automatically. <b>Export</b> gives your accountant spreadsheets, aged debt and a Xero import file.</>} allow={['owner', 'admin']}
       subtitle={s ? `${money(s.outstanding_minor)} outstanding across ${s.owing_families} famil${s.owing_families === 1 ? 'y' : 'ies'}${loc.current ? ` at ${loc.current}` : ''}` : undefined}
       actions={<div className="flex gap-2">
-        <ExportButton location={loc.current || null} />
+        <ExportButton location={loc.current || null} xero={!simple} />
         <Button size="sm" aria-label="Billing runs" onClick={() => setRunning(true)}>
           <CalendarRange className="size-4" aria-hidden /> <span className="hidden sm:inline">Billing runs</span>
         </Button>
-        <Button size="sm" variant="primary" aria-label="New invoice" onClick={() => setCreating(true)}>
-          <Plus className="size-4" aria-hidden /> <span className="hidden sm:inline">New invoice</span>
-        </Button>
-      </div>}>
+      </div>}
+      primary={<PrimaryAction label="New invoice" onClick={() => setCreating(true)} />}>
       <div className="mx-auto max-w-[1240px] space-y-10">
         {/* The ledger's four figures. Two of them lead to the invoices that need action. */}
         <section aria-label={loc.current ? `Money at ${loc.current}` : 'Money at a glance'}>
@@ -161,6 +167,9 @@ function Billing() {
               note={s && (Number(s.credit_minor) > 0 ? `${money(s.credit_minor)} held as credit` : 'Card, transfer and cash')} />
           </dl>
         </section>
+
+        {/* What went wrong with money, and what resolves it (SW-018). */}
+        <PaymentExceptions onOpenInvoice={id => select(id)} />
 
         <div className={cn('gap-x-10 gap-y-8', selected ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:items-start' : 'block')}>
           <section aria-labelledby="inv-h" className="min-w-0">
@@ -260,6 +269,7 @@ function Billing() {
         </div>
 
         <AbsenceCredits />
+        <Advanced what="discount rules and the Xero file">{null}</Advanced>
       </div>
 
       {running && <BillingRunPanel onClose={() => setRunning(false)} />}
@@ -271,7 +281,7 @@ function Billing() {
 }
 
 /** Invoices and payments as spreadsheets, for the accountant (R-012). */
-function ExportButton({ location }: { location: string | null }) {
+function ExportButton({ location, xero = true }: { location: string | null; xero?: boolean }) {
   const { session } = useSession();
   const [open, setOpen] = React.useState(false);
   const go = async (what: 'invoices' | 'payments' | 'xero' | 'aged-debt') => {
@@ -292,10 +302,10 @@ function ExportButton({ location }: { location: string | null }) {
           <button role="menuitem" className="block w-full px-3 py-2.5 text-left text-sm hover:bg-surface-2" onClick={() => go('aged-debt')}>
             Aged debt (CSV){location && <span className="block text-[0.75rem] text-ink-3">{location} only</span>}
           </button>
-          <button role="menuitem" className="block w-full border-t border-line px-3 py-2.5 text-left text-sm hover:bg-surface-2" onClick={() => go('xero')}>
+          {xero && <button role="menuitem" className="block w-full border-t border-line px-3 py-2.5 text-left text-sm hover:bg-surface-2" onClick={() => go('xero')}>
             Xero sales invoices
             <span className="block text-[0.75rem] text-ink-3">Import in Xero: Sales › Import</span>
-          </button>
+          </button>}
         </div>
       )}
     </div>
@@ -535,10 +545,12 @@ function RecordPaymentSheet({ invoice, onClose }: { invoice: B.InvoiceDetail; on
   const [amount, setAmount] = React.useState((owed / 100).toFixed(2));
   const [method, setMethod] = React.useState('bank_transfer');
   const [note, setNote] = React.useState('');
+  // One key for this form: submitted twice, the money is recorded once (0074).
+  const [key] = React.useState(newIdempotencyKey);
   const minor = toMinor(amount);
   const tooMuch = minor != null && minor > owed;
   const save = useLedgerMutation(() => (q: any) =>
-    q(B.RECORD_PAYMENT, [invoice.family_id, minor, method, invoice.id, note || null]), onClose,
+    q(B.RECORD_PAYMENT_ONCE, [invoice.family_id, minor, method, invoice.id, note || null, key]), onClose,
     () => `Recorded ${money(minor)} against ${invoice.number}`);
 
   return (

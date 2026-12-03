@@ -36,16 +36,27 @@ export const ADD_CLASS_CHIP = `select app.add_class_chip($1, $2, $3, $4) as id`;
 export const REMOVE_CLASS_CHIP = `select app.remove_class_chip($1, $2, $3) as ok`;
 export const RESET_CLASS_CHIPS = `select app.reset_class_chips($1) as n`;
 
-/** UR-55: how deeply a class tracks progress. */
+/** UR-55 / SW-009: how deeply a class tracks progress. The stored values are
+ *  0049's; the screens call them Light, Structured and Advanced. */
 export type Depth = 'notes' | 'notes_skills' | 'full';
-export const DEPTHS: { key: Depth; label: string; hint: string }[] = [
-  { key: 'notes', label: 'Notes', hint: 'Feedback notes only. No skill levels.' },
-  { key: 'notes_skills', label: 'Notes and skills', hint: 'Notes and current skill levels.' },
-  { key: 'full', label: 'Full', hint: 'Notes, skill levels and their history over time.' },
+export const DEPTHS: { key: Depth; label: string; hint: string; pace: string }[] = [
+  { key: 'notes', label: 'Light', hint: 'Recreational. Goals and encouragement only; no levels or marks shown to the child.', pace: 'Feedback once a term' },
+  { key: 'notes_skills', label: 'Structured', hint: 'Skills and current levels, alongside notes and goals.', pace: 'Feedback every few weeks' },
+  { key: 'full', label: 'Advanced', hint: 'Competitive. Full skills, levels over time and more frequent reviews.', pace: 'Feedback after each class' },
 ];
+export const depthLabel = (d: Depth | null | undefined) => DEPTHS.find(x => x.key === d)?.label ?? 'Advanced';
 export const CLASS_DEPTH = `select c.id, c.tracking_depth, app.class_depth(c.id) as depth, c.age_min, c.age_max,
-       app.age_band_depth(c.age_max) as default_depth from class c where c.id = $1`;
+       app.default_class_depth(c.id) as default_depth from class c where c.id = $1`;
 export const SET_CLASS_DEPTH = `select app.set_class_depth($1, $2) as depth`;
+/** The school's default (null: by age band). */
+export const TRACKING_DEFAULT = `select id, tracking_default from studio where id in (select app.studio_ids()) limit 1`;
+export const SET_TRACKING_DEFAULT = `select app.set_tracking_default($1, $2) as depth`;
+
+/** SW-024: ready-made skill lists a school copies and then edits as its own. */
+export type Template = { key: string; style: string; name: string; summary: string; skills: { name: string; description: string | null }[] };
+export const TEMPLATES = `select key, style, name, summary, skills from framework_template order by position`;
+export const COPY_TEMPLATE = `select * from app.copy_framework_template($1, $2, $3::uuid)`;
+export const STYLES = `select id, name from dance_style where deleted_at is null order by sort_order, name`;
 export const SET_SKILL_TRACKING = `select app.set_skill_tracking($1, $2) as tracked`;
 
 /** UR-48: do levels reach families at once, or with the share step? */
@@ -83,7 +94,7 @@ export type FeedbackKid = { student_id: string; first_name: string; last_name: s
   going_well_chips: string[] | null; work_on_chips: string[] | null; note: string | null; work_on_note: string | null;
   work_on_resource_id: string | null };
 export const SESSION_FEEDBACK = `
-with cs as (select * from class_session where id = $1),
+with cs as (select id, class_id, starts_at from class_session where id = $1),
 kids as (
   select e.student_id, null::text as visiting, 0 as pri from cs
     join enrolment e on e.class_id = cs.class_id and e.deleted_at is null
@@ -167,18 +178,24 @@ export type TimelineItem = { at: string; kind: 'skill' | 'feedback' | 'milestone
 export const TIMELINE = `select * from app.student_timeline($1) limit 200`;
 
 export type Goal = { id: string; student_id: string; text: string; status: 'proposed' | 'agreed' | 'achieved' | 'dropped';
-  review_note: string | null; created_at: string };
-export const GOALS = `select id, student_id, text, status, review_note, created_at from student_goal
+  review_note: string | null; created_at: string; skill_id?: string | null; resource_id?: string | null; achieved_at?: string | null };
+export const GOALS = `select id, student_id, text, status, review_note, created_at, skill_id, resource_id, achieved_at from student_goal
                        where student_id = $1 and deleted_at is null order by created_at desc`;
+/** A goal with the skill it is about and material to practise with (SW-009). */
+export const ADD_GOAL = `insert into student_goal (student_id, text, status, proposed_by, skill_id, resource_id)
+  values ($1, btrim($2), $3, auth.uid(), $4::uuid, $5::uuid) returning id`;
+export const SET_GOAL_LINKS = `update student_goal set skill_id = $2::uuid, resource_id = $3::uuid, updated_at = now() where id = $1 returning id`;
 export const PROPOSE_GOAL = `insert into student_goal (student_id, text, status, proposed_by) values ($1, btrim($2), $3, auth.uid()) returning id`;
 export const SET_GOAL = `update student_goal set status = $2, review_note = coalesce(nullif(btrim($3), ''), review_note), updated_at = now() where id = $1 returning id`;
 
-export type Reflection = { id: string; mood: number; text: string | null; created_at: string; class_name: string | null };
+export type Reflection = { id: string; mood: number; text: string | null; created_at: string; class_name: string | null; goal: string | null };
 export const REFLECTIONS = `
-select r.id, r.mood, r.text, r.created_at, c.name as class_name from student_reflection r
+select r.id, r.mood, r.text, r.created_at, c.name as class_name, g.text as goal from student_reflection r
   left join class_session cs on cs.id = r.session_id left join class c on c.id = cs.class_id
+  left join student_goal g on g.id = r.goal_id
  where r.student_id = $1 and r.deleted_at is null order by r.created_at desc limit 20`;
-export const ADD_REFLECTION = `select app.add_reflection($1, $2, $3) as id`;
+/** p4: the goal it is about, or null (SW-009). */
+export const ADD_REFLECTION = `select app.add_reflection($1, $2, $3, $4::uuid) as id`;
 export const MY_RECENT_CLASSES = `
 select cs.id, c.name, cs.starts_at from attendance_record a join class_session cs on cs.id = a.session_id
   join class c on c.id = cs.class_id
@@ -206,3 +223,55 @@ select c.id, c.name, ds.name as style, app.class_depth(c.id) as depth,
   from class c left join dance_style ds on ds.id = c.dance_style_id
  where c.deleted_at is null and c.id in (select app.teacher_class_ids())
  order by ds.name nulls last, c.name`;
+
+/* ── SW-010 · Feedback for a whole class at the end of it (0078) ─────────── */
+/** The current goals of everyone on the register, shown on each child's line. */
+export type SessionGoal = { id: string; student_id: string; text: string; status: 'proposed' | 'agreed'; skill_id: string | null;
+  resource_id: string | null; skill: string | null; resource_title: string | null };
+export const SESSION_GOALS = `
+select g.id, g.student_id, g.text, g.status, g.skill_id, g.resource_id, k.name as skill, r.title as resource_title
+  from student_goal g
+  left join framework_skill k on k.id = g.skill_id
+  left join resource r on r.id = g.resource_id and r.deleted_at is null
+ where g.deleted_at is null and g.status in ('proposed', 'agreed')
+   and g.student_id in (select a.student_id from attendance_record a where a.session_id = $1 and a.deleted_at is null)
+ order by g.created_at`;
+export const SESSION_COMMENT = `select app.session_class_comment($1) as comment`;
+export const SET_SESSION_COMMENT = `select app.set_session_comment($1, $2) as comment`;
+/** Classes of the last week whose feedback is started, or due at the class's pace. */
+export type ToFinish = { session_id: string; class_id: string; class_name: string; starts_at: string; depth: Depth;
+  present: number; written: number; shared: number; reason: 'drafts' | 'due' };
+export const FEEDBACK_TO_FINISH = `select * from app.my_feedback_to_finish()`;
+
+/* ── SW-009 · Now working on (0078) ─────────────────────────────────────── */
+export type LinkedResource = { id: string; title: string; kind: string; url: string | null };
+export type NowWorkingOn = {
+  depth: Depth;
+  goals: { id: string; text: string; status: 'proposed' | 'agreed'; since: string; skill: string | null; level: Level | null;
+           demo_url: string | null; resource: LinkedResource | null }[];
+  achieved: { text: string; at: string } | null;
+  feedback: { id: string; class_name: string | null; shared_at: string; going_well: string | null; work_on: string | null;
+              class_comment: string | null; author: string | null; resource: LinkedResource | null } | null;
+  practice: { week_minutes: number; streak: number; recent: { on: string; minutes: number; what: string | null }[] };
+  next_class: { name: string; starts_at: string } | null;
+  next_report: { term: string; ends_on: string } | null;
+};
+export const NOW_WORKING_ON = `select app.now_working_on($1) as w`;
+
+/* ── SW-022 · A child's term on one page (0078) ─────────────────────────── */
+export type DevSummary = {
+  student: { id: string; first_name: string; last_name: string };
+  term: { id: string; name: string; starts_on: string; ends_on: string };
+  depth: Depth;
+  goals_met: { text: string; at: string | null }[];
+  goals_next: string[];
+  skills: { skill: string; style: string | null; level: Level; from: Level | null }[];
+  highlights: { text: string; class_name: string | null; at: string; author: string | null }[];
+  report_comments: { class_name: string | null; comment: string }[];
+  attendance: { present: number; of: number };
+  practice: { minutes: number; weeks: number; streak: number };
+  milestones: { title: string; on: string }[];
+};
+export const DEV_SUMMARY = `select app.development_summary($1, $2::uuid) as s`;
+export const TERMS = `select id, name, starts_on, ends_on from term where deleted_at is null and starts_on <= current_date + 30
+                       order by starts_on desc limit 8`;

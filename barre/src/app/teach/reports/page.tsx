@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Printer } from 'lucide-react';
 import { Shell } from '@/components/app/shell';
@@ -49,6 +50,11 @@ export default function ReportsPage() {
             {reports.data?.length ? 'Refresh drafts' : 'Draft reports'}
           </Button>
         </div>
+        {cls && (
+          <p className="text-[0.875rem] text-ink-2 print:hidden">
+            For families to keep: <Link href={`/summary/?class=${cls}`} className="font-semibold text-accent-text hover:underline">development summaries for this class</Link> · goals met, skills, highlights and practice, one page each.
+          </p>
+        )}
         {done && <div role="status" className="print:hidden"><StatusLine live={false} title={done} /></div>}
         {write.error != null && <ErrorState error={write.error} />}
         {reports.isLoading && <Skeleton className="h-40" />}

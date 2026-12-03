@@ -9,6 +9,12 @@ import { runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
 import { Button, ErrorState } from '@/components/ui';
 
+/* Whole statements, not built at run time: hosted mode runs only SQL it knows (allowlist). */
+const TOKEN_SQL = {
+  'app.issue_calendar_token': `select app.issue_calendar_token($1)`,
+  'app.revoke_calendar_token': `select app.revoke_calendar_token($1)`,
+} as const;
+
 const MY_TOKEN = `select token, all_schools from calendar_token where studio_id = (select id from studio where app.in_scope(id) and id in (select app.studio_ids()) order by name limit 1)`;
 const STUDIO = `select id from studio where app.in_scope(id) and id in (select app.studio_ids()) order by name limit 1`;
 
@@ -52,7 +58,7 @@ function Sheet({ onClose, onDownload, allSchools }: { onClose: () => void; onDow
   const [copied, setCopied] = React.useState(false);
   const act = useMutation({
     mutationFn: (fn: 'app.issue_calendar_token' | 'app.revoke_calendar_token') =>
-      runAs(session, async q => { const [s] = await q<{ id: string }>(STUDIO); await q(`select ${fn}($1)`, [s!.id]); }),
+      runAs(session, async q => { const [s] = await q<{ id: string }>(STUDIO); await q(TOKEN_SQL[fn], [s!.id]); }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['db'] }),
   });
   const url = tok ? feedUrl(tok) : null;

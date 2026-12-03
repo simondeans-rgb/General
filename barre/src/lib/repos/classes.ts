@@ -157,6 +157,11 @@ returning id`;
 
 /** Lay the term's sessions down for a brand new class. */
 export const GENERATE_SESSIONS = `select app.generate_class_sessions($1) as made`;
+/** Create or update a class with its public extras and sessions, as one call
+ *  (0089): $1 the class (null to create), $2 the term, $3 the 22 fields of
+ *  CREATE_CLASS $2…$23 as a JSON array, $4 level note, $5 what to bring,
+ *  $6 whether the time moved (rebuild the timetable). */
+export const SAVE_CLASS = `select * from app.save_class($1::uuid, $2::uuid, $3::jsonb, $4, $5, coalesce($6::boolean, false))`;
 
 /** Rebuild the untouched future sessions after a class moves day or time.
  *  Sessions with a register already taken are left where they are. */
@@ -341,3 +346,17 @@ export const CLASS_PUBLIC_EXTRA = `select level_note, what_to_bring from class w
 export const SET_CLASS_PUBLIC_EXTRA = `
 update class set level_note = nullif(btrim($2), ''), what_to_bring = nullif(btrim($3), ''), updated_at = now()
  where id = $1 returning id`;
+
+/* ── Round 6: what "Start next term" will do, before it does it (SW-016, 0081) ── */
+export const TERM_PREVIEW = `select app.term_transition_preview($1::uuid[], $2, $3) as p`;
+export type TermPreview = {
+  term: { id: string; name: string; starts_on: string; ends_on: string };
+  classes: { id: string; name: string; day_of_week: number; start_time: string; capacity: number; skipped: boolean;
+             carried: number; not_fitted: string[]; price_minor: number; pricing: string }[];
+  room_clashes: { a: string; b: string; room: string; day_of_week: number; at: string }[];
+  teacher_clashes: { a: string; b: string; teacher: string; day_of_week: number; at: string }[];
+  fees: { family_id: string; family: string; old_minor: number; new_minor: number }[];
+  fees_unchanged: number;
+  unanswered: { child: string; class: string | null; respond_by: string; round_status: string }[];
+  kept: { registers: number; enrolments: number; invoices: number; feedback: number };
+};

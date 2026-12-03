@@ -6,6 +6,7 @@ import { RecordSheet } from '@/components/app/record-sheet';
 import { useRow, useRows } from '@/lib/query';
 import { useWrite } from '@/lib/write';
 import { Button, ErrorState, Field, Input, Select, Skeleton } from '@/components/ui';
+import { newIdempotencyKey } from '@/lib/payments/idempotency';
 import * as B from '@/lib/repos/billing';
 import { money, dateShort, toMinor } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -131,12 +132,14 @@ function PaymentOnAccountSheet({ account, onClose }: { account: B.FamilyAccount;
   const [amount, setAmount] = React.useState(Number(account.open_minor) > 0 ? (Number(account.open_minor) / 100).toFixed(2) : '');
   const [method, setMethod] = React.useState('bank_transfer');
   const [note, setNote] = React.useState('');
+  // One key for this form: submitted twice, the money is recorded once (0074).
+  const [key] = React.useState(newIdempotencyKey);
   const minor = toMinor(amount);
-  const save = useWrite(B.RECORD_PAYMENT, { onDone: onClose, saved: () => `Recorded ${money(minor)} from ${account.name}` });
+  const save = useWrite(B.RECORD_PAYMENT_ONCE, { onDone: onClose, saved: () => `Recorded ${money(minor)} from ${account.name}` });
   return (
     <RecordSheet title="Record a payment"
       subtitle={`${account.name}. Applied to their oldest open invoices first; anything over is held as credit.`}
-      onClose={onClose} onSave={() => save.mutate([account.id, minor, method, null, note || null])}
+      onClose={onClose} onSave={() => save.mutate([account.id, minor, method, null, note || null, key])}
       saving={save.isPending} error={save.error} canSave={minor != null && minor > 0} saveLabel="Record payment">
       <Field label="Amount" htmlFor="poa-a" required error={amount && minor == null ? 'Enter an amount like 45.00' : undefined}>
         <Input id="poa-a" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} className="tnum" />

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { MessageSquarePlus, Mail, ShieldAlert } from 'lucide-react';
 import { RaiseConcernSheet } from '@/components/app/safeguarding';
@@ -154,6 +155,9 @@ function MyStudents() {
                   <DetailSection title="Then and now"><ThenAndNow studentId={current.id} /></DetailSection>
                   <DetailSection title="Goals this term">
                     <Goals studentId={current.id} mode="teacher" />
+                    <Link href={`/summary/?student=${current.id}`} className="mt-2 inline-flex min-h-10 items-center text-[0.8125rem] font-semibold text-accent-text hover:underline">
+                      Development summary for the term
+                    </Link>
                   </DetailSection>
                   {(ageFrom(current.date_of_birth) ?? 0) >= 13 && (
                     <DetailSection title="Their reflections">

@@ -2,18 +2,22 @@
 
 import * as React from 'react';
 import { uid, NS } from '@/lib/db/seed/ids';
+import { HOSTED } from '@/lib/db/mode';
+import { HostedSessionProvider } from './hosted-session';
 
 /**
  * Who is using the app.
  *
- * In this build the identity is chosen from a list of seeded people rather
- * than proven with a password: there is no server to prove it to. What is NOT
- * simulated is what that identity may see — every query still runs through row
+ * Demo build: the identity is chosen from a list of seeded people rather than
+ * proven with a password — there is no server to prove it to. What is NOT
+ * simulated is what that identity may see: every query still runs through row
  * level security as that user, so the parent genuinely cannot read another
  * family's records.
  *
- * Moving to Supabase Auth replaces this file and nothing else: the rest of the
- * app only ever asks for `session.userId`.
+ * Hosted build (NEXT_PUBLIC_DATA_MODE=hosted): people sign in with Supabase
+ * Auth (hosted-session.tsx), and the server maps the verified sign-in to the
+ * Swayvo account (/api/me). The session has the same shape either way; the
+ * rest of the app only ever reads `session`.
  */
 export type Role = 'owner' | 'admin' | 'teacher' | 'guardian' | 'student' | 'platform';
 
@@ -61,7 +65,18 @@ type Stored = { userId: string; role: Role; name: string; support?: SupportView;
  */
 export type Session = { userId: string; role: Role; name: string; platform: boolean; support?: SupportView; studio?: string } | null;
 
-type Ctx = {
+/** Hosted mode only: real sign-in. */
+export type HostedAuthCtx = {
+  /** Signed in with Supabase, but no Swayvo account is linked to that email. */
+  unlinked: boolean;
+  email: string | null;
+  signInWithPassword: (email: string, password: string) => Promise<string | null>;
+  sendMagicLink: (email: string) => Promise<string | null>;
+  /** Ask the server again who this person is (after accepting an invitation). */
+  refresh: () => Promise<void>;
+};
+
+export type Ctx = {
   session: Session;
   signIn: (p: { userId: string; role: Role; name: string }) => void;
   /** False when it was refused (register marks still waiting to send). */
@@ -71,9 +86,10 @@ type Ctx = {
   /** People in several schools choose which one they are looking at (R-031). */
   chooseSchool: (studioId: string, role?: Role) => void;
   loaded: boolean;
+  hosted?: HostedAuthCtx;
 };
 
-const SessionContext = React.createContext<Ctx | null>(null);
+export const SessionContext = React.createContext<Ctx | null>(null);
 
 /** Register marks still on this device (lib/offline, UR-04). Signing out or
  *  switching person would strand them, so both wait until they are sent. */
@@ -84,7 +100,7 @@ function registerWritesWaiting(): boolean {
     return !!raw && ['marks', 'reasons', 'closes'].some(k => Array.isArray(raw[k]) && raw[k].length > 0);
   } catch { return false; }
 }
-function blockedByRegister(): boolean {
+export function blockedByRegister(): boolean {
   if (!registerWritesWaiting()) return false;
   window.dispatchEvent(new Event('barre:signout-blocked'));
   return true;
@@ -92,6 +108,10 @@ function blockedByRegister(): boolean {
 const KEY = `barre.session.v1${process.env.NEXT_PUBLIC_SITE_KEY ? '.' + process.env.NEXT_PUBLIC_SITE_KEY : ''}`;
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  return HOSTED ? <HostedSessionProvider>{children}</HostedSessionProvider> : <DemoSessionProvider>{children}</DemoSessionProvider>;
+}
+
+function DemoSessionProvider({ children }: { children: React.ReactNode }) {
   const [stored, setStored] = React.useState<Stored | null>(null);
   const [loaded, setLoaded] = React.useState(false);
 

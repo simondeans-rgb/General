@@ -52,9 +52,9 @@ export default function SchedulePage() {
           <Button size="sm" variant="ghost" onClick={() => shift(1)} aria-label="Next week">
             <ChevronRight className="size-4" aria-hidden />
           </Button>
-          <TimetableAdd here="schedule" onAdd={() => setAdding(true)} />
         </div>
       }
+      primary={<TimetableAdd here="schedule" onAdd={() => setAdding(true)} />}
     >
       <div className="mx-auto max-w-[1240px] space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">

@@ -12,6 +12,7 @@ import {
 } from '@/components/ui';
 import * as H from '@/lib/repos/hub';
 import { BuyTickets, MyCostumes } from '@/components/app/show-tools';
+import { MyEventReadiness } from '@/components/app/event-readiness';
 import { money, time, relativeDay, dateLong, dateShort } from '@/lib/format';
 
 const KIND_LABEL: Record<string, string> = {
@@ -47,6 +48,8 @@ export function EventsView({ allow, title }: { allow: Role[]; title: string }) {
   return (
     <Shell title={title} subtitle="Competitions, shows, exams and private lessons" allow={allow}>
       <div className="mx-auto max-w-2xl">
+        {/* Each child's checklist for what is coming up (SW-023). */}
+        {allow.includes('guardian') && <div className="mb-10"><MyEventReadiness /></div>}
         {events.isLoading && <div className="space-y-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-24" />)}</div>}
         {events.error != null && <ErrorState error={events.error} onRetry={() => events.refetch()} />}
         {events.data?.length === 0 && !events.isLoading && (

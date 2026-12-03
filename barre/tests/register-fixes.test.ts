@@ -289,7 +289,7 @@ describe('UR-27 cover', () => {
       expect(clashes[0]).toMatchObject({ class_name: 'Modern Juniors', location: expect.stringMatching(/Blackheath/), needs_travel: true });
       expect(await expectRejected(() => q(`select app.cover_session($1, $2)`, [session, priya]))).toMatch(/CLASH: Priya.*Modern Juniors/);
       await q(`select app.cover_session($1, $2, null, false, 'Warm-up from week 3. Watch Jonah’s latex allergy.', true)`, [session, priya]);
-      const [cs] = await svc(`select teacher_id, handover_note from class_session where id = $1`, [session]);
+      const [cs] = await svc(`select teacher_id, (select note from cover_handover h where h.session_id = $1) handover_note from class_session where id = $1`, [session]);
       expect(cs).toMatchObject({ teacher_id: priya, handover_note: expect.stringMatching(/Warm-up/) });
     });
   });
@@ -313,7 +313,8 @@ describe('UR-27 cover', () => {
       const s = await nextOf(svc, CLASS.juniorTap);
       await svc(`update class_session set teacher_id = $2, handover_note = 'Plan in the blue folder' where id = $1`, [s.id, tom.id]);
       await startIn(svc, s.id, 60 * 24 * 3);
-      expect(await q(`select handover_note from class_session where id = $1`, [s.id])).toEqual([{ handover_note: 'Plan in the blue folder' }]);
+      // The note is kept apart from the session, which families can read (SW-026).
+      expect(await q(`select note from app.cover_handovers($1)`, [s.id])).toEqual([{ note: 'Plan in the blue folder' }]);
       expect(await q(T.REGISTER, [s.id])).toHaveLength(0);
       expect((await q(T.SESSION_ACCESS, [s.id]))[0].access).toBe('cover_later');
       await startIn(svc, s.id, 5);
@@ -326,7 +327,7 @@ describe('UR-27 cover', () => {
     await asUser(USERS.teacherTap, async (q, svc) => {
       const s = await nextOf(svc, CLASS.juniorTap);
       await q(T.REQUEST_COVER_HANDOVER, [s.id, 'Hospital appointment', 'Music is on the class page']);
-      expect((await svc(`select handover_note from class_session where id = $1`, [s.id]))[0].handover_note).toBe('Music is on the class page');
+      expect((await svc(`select note from cover_handover where session_id = $1`, [s.id]))[0].note).toBe('Music is on the class page');
     });
   });
 });

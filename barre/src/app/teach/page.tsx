@@ -8,6 +8,7 @@ import { TeacherWeek } from '@/components/app/teacher-week';
 import { CrossSchoolAgenda, useStaffSchools } from '@/components/app/cross-school-agenda';
 import { downloadIcs } from '@/lib/ics';
 import { RehearsalList } from '@/components/app/rehearsals';
+import { HandoverList } from '@/components/app/handover';
 import { Shell } from '@/components/app/shell';
 import { useRows } from '@/lib/query';
 import { useSession } from '@/lib/auth/session';
@@ -15,6 +16,7 @@ import { Button, Field, Input, Notice, Skeleton, ErrorState, SectionHead, ViewTa
 import { clashPairs, otherLine } from '@/lib/clash';
 import { checkAppCache, readiness, type Readiness } from '@/lib/offline/ready';
 import { RecordSheet } from '@/components/app/record-sheet';
+import { FeedbackToFinish } from '@/components/app/feedback-to-finish';
 import { medicalLine } from '@/components/app/medical-brief';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { runAs, readAs } from '@/lib/db/client';
@@ -129,6 +131,8 @@ export default function TeachToday() {
                 </section>
               )}
               {!regOnly && <AfterClass done={finished} upcoming={next} />}
+              {!regOnly && <FeedbackToFinish />}
+              <HandoverList />
             </div>
 
             <div className="min-w-0 space-y-10">

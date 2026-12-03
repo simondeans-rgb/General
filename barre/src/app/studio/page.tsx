@@ -10,10 +10,12 @@ import { FrameworkSettings, ChipSettings } from '@/components/app/progress-setti
 import { PackSettings } from '@/components/app/pack-settings';
 import { AbsenceCreditSettings } from '@/components/app/absence-credit';
 import { BankDetailsSettings } from '@/components/app/bank-details';
+import { TrialFollowUpSettings } from '@/components/app/trial-feedback';
 import { RegisterSettings } from '@/components/app/register-settings';
 import { TimetableSharing } from '@/components/app/timetable-sharing';
 import { RecordSheet } from '@/components/app/record-sheet';
 import { useSection } from '@/components/app/section-hash';
+import { Advanced, SchoolProfileCard, SettingsMap, SETTINGS_MAP } from '@/components/app/school-profile';
 import { useRows, useRow } from '@/lib/query';
 import { resetDemo, runAs } from '@/lib/db/client';
 import { useSession } from '@/lib/auth/session';
@@ -51,11 +53,11 @@ const TITLES: Record<typeof TABS[number], string> = {
 export default function StudioSettings() {
   const tab = useSection(TABS);
   return (
-    <Shell title="School settings" subtitle={`${TITLES[tab]} · everything a timetable is built from`}
+    <Shell title="School settings" subtitle={`${TITLES[tab]} · ${SETTINGS_MAP.find(m => m.href === (tab === 'school' ? '/studio' : `/studio#${tab}`))?.does ?? ''}`}
            allow={['owner', 'admin']}>
       <div className="mx-auto max-w-[1240px]"><div className="max-w-3xl space-y-8">
         <div id={`st-panel-${tab}`} aria-label={TITLES[tab]} className="space-y-10">
-          {tab === 'school' && <><StudioDetails /><WaitlistSettings /><StudentLoginAge /><ConsentWording /><AboutDemo /></>}
+          {tab === 'school' && <><SchoolProfileCard /><StudioDetails /><WaitlistSettings /><TrialFollowUpSettings /><StudentLoginAge /><ConsentWording /><SettingsMap /><AboutDemo /></>}
           {tab === 'places' && <><Locations /><Rooms /></>}
           {tab === 'terms' && <Terms />}
           {tab === 'teaching' && <>
@@ -63,9 +65,9 @@ export default function StudioSettings() {
             <FrameworkSettings />
             <ChipSettings />
             <RegisterSettings />
-            <TimetableSharing />
+            <Advanced what="timetable sharing with other schools"><TimetableSharing /></Advanced>
           </>}
-          {tab === 'money' && <><BankDetailsSettings /><PackSettings /><AbsenceCreditSettings /></>}
+          {tab === 'money' && <><BankDetailsSettings /><Advanced what="class packs and credit for missed classes"><PackSettings /><AbsenceCreditSettings /></Advanced></>}
         </div>
       </div></div>
     </Shell>

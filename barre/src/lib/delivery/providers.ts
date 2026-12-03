@@ -78,6 +78,18 @@ export function fromEnv(env: Record<string, string | undefined>, f: Fetch = fetc
   return { email, sms };
 }
 
+/**
+ * What a provider's delivery webhook does once it has checked the provider's
+ * signature: record that a message arrived or bounced. Idempotent — the
+ * same receipt twice changes nothing. Returns the message's status, or null
+ * for a reference we never sent.
+ */
+export async function recordReceipt(q: (sql: string, p?: unknown[]) => Promise<any[]>,
+  providerRef: string, event: 'delivered' | 'bounced' | 'failed' | 'complained', reason?: string): Promise<string | null> {
+  const [r] = await q(`select app.delivery_receipt($1, $2, $3) as status`, [providerRef, event, reason ?? null]);
+  return r?.status ?? null;
+}
+
 /** One pass of the worker: claim, send, record. Pure apart from `q` and the providers. */
 export async function deliverBatch(q: (sql: string, p?: unknown[]) => Promise<any[]>, p: { email: Provider; sms: Provider; push?: Provider }, limit = 50) {
   const batch = await q(`select * from app.claim_outbound($1)`, [limit]);
@@ -90,11 +102,11 @@ export async function deliverBatch(q: (sql: string, p?: unknown[]) => Promise<an
     if (res.ok) { sent++; await q(`select app.outbound_result($1, true, $2, null)`, [m.id, res.ref]); }
     else {
       failed++;
-      // A permanent refusal (bad address) is not retried.
-      if (res.permanent) await q(`update outbound_message set attempts = 5 where id = $1`, [m.id]);
       // A phone that has unsubscribed is forgotten, so it is not tried again.
       if (res.permanent && m.channel === 'push') await q(`delete from push_subscription where endpoint = $1`, [m.to_address]);
-      await q(`select app.outbound_result($1, false, null, $2)`, [m.id, res.error]);
+      // A permanent refusal (bad address) is a bounce: not retried, and listed
+      // for the office under Delivery problems.
+      await q(`select app.outbound_result($1, false, null, $2, $3)`, [m.id, res.error, !!res.permanent]);
     }
   }
   return { claimed: batch.length, sent, failed };

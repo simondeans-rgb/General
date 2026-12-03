@@ -110,6 +110,11 @@ All of the above live in `src/components/ui`; do not copy them into screen files
   empty meter with the word "Not yet" — never red, never "failed".
 - **Notices** for moves, cancellations, due dates — never a coloured pill.
 - **Icons**: lucide, 1.8px stroke (2.2 active), only in navigation and controls, not beside headings.
+- **Screen actions**: one main action per screen, in Shell's `primary` slot (`PrimaryAction`, or the
+  Timetable `Add` menu) — always the blue button at the far right of the title row, on every screen;
+  on a phone it is its icon, with its words for screen readers. Every other button goes in `actions`:
+  inline on a computer, on a phone a row of their own under the title with its words shown. Never an
+  unexplained icon on its own for anything but the main action and header controls.
 
 ## 7. Motion
 One beat = 120ms. Built:

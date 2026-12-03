@@ -64,8 +64,8 @@ function Classes() {
         {term && <Link href="/reenrolment" aria-label="Re-enrol and move up" className="inline-flex"><Button size="sm" tabIndex={-1} aria-label="Re-enrol and move up">
           <ArrowUpRight className="size-4" aria-hidden /> <span className="hidden sm:inline">Re-enrol and move up</span>
         </Button></Link>}
-        <TimetableAdd here="classes" onAdd={() => setAdding(true)} />
-      </div>}>
+      </div>}
+      primary={<TimetableAdd here="classes" onAdd={() => setAdding(true)} />}>
       <div className="mx-auto max-w-[1240px]">
         {(termList.length > 1 || place.control) && (
           <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">

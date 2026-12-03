@@ -52,6 +52,8 @@ export type Feedback = {
   created_at: Stamp; shared_at: Stamp | null;
   /** Set when a teacher changed it after sharing (UR-25). */
   edited_at?: Stamp | null; style?: string | null; class_id?: string | null;
+  /** One comment for the whole class (SW-010, 0078). */
+  class_comment?: string | null;
   /** "To work on" linked to class material (UR-43). */
   resource_title?: string | null; resource_url?: string | null;
   class_name: string | null; author: string | null;
@@ -61,7 +63,7 @@ export type Feedback = {
 /** Shared notes only — the policy enforces it, and the column list withholds
  *  the staff-only note regardless. */
 export const STUDENT_FEEDBACK = `
-select f.id, f.headline, f.going_well, f.work_on, f.created_at, f.shared_at, f.edited_at,
+select f.id, f.headline, f.going_well, f.work_on, f.created_at, f.shared_at, f.edited_at, f.class_comment,
        c.name as class_name, sm.display_name as author, ds.name as style, f.class_id,
        r.title as resource_title, r.url as resource_url,
        s.first_name || ' ' || s.last_name as student_name, s.id as student_id

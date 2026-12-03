@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Upload, X } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { ResourceRow } from '@/components/app/resource-row';
 import { ClassNotices } from '@/components/app/class-notices';
@@ -50,11 +51,7 @@ function ClassView() {
       title={c?.name ?? 'Class'}
       subtitle={c ? [c.level, c.term_name].filter(Boolean).join(' · ') || undefined : undefined}
       allow={['owner', 'admin', 'teacher', 'guardian', 'student']}
-      actions={canAdd
-        ? <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
-            <Upload className="size-4" aria-hidden /> Add material
-          </Button>
-        : undefined}
+      primary={canAdd ? <PrimaryAction label="Add material" icon={Upload} onClick={() => setAdding(true)} /> : undefined}
     >
       <div className="mx-auto max-w-2xl space-y-10">
         {detail.isLoading && <Skeleton className="h-32" />}

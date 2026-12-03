@@ -105,23 +105,21 @@ export function ClassForm({ classId, onClose }: { classId?: string; onClose: () 
         draft.pricing, draft.trial_price_minor, draft.assistant_id, draft.prerequisites ?? '',
         draft.description ?? '', draft.trial_needs_approval,
       ];
+      // One call: the class, its extras and its sessions land together (0089).
       return runAs(session, async q => {
+        const [row] = await q<{ id: string; made: number | null; net: number | null }>(C.SAVE_CLASS,
+          [editing ? classId : null, draft.term_id, JSON.stringify(args), extra.level_note ?? '', extra.what_to_bring ?? '', movesSessions]);
         if (editing) {
-          const [row] = await q<{ id: string }>(C.UPDATE_CLASS, [classId, ...args]);
           if (!row) throw new Error('That class could not be saved.');
-          await q(C.SET_CLASS_PUBLIC_EXTRA, [classId, extra.level_note ?? '', extra.what_to_bring ?? '']);
           if (movesSessions) {
-            const [r] = await q<{ net: number }>(C.RESCHEDULE_CLASS, [classId]);
             return `Saved. The timetable was rebuilt from the new time${
-              (r?.net ?? 0) ? '' : ' — sessions with a register taken were left alone'}.`;
+              (row.net ?? 0) ? '' : ' — sessions with a register taken were left alone'}.`;
           }
           return 'Saved.';
         }
-        const [row] = await q<{ id: string }>(C.CREATE_CLASS, [draft.term_id, ...args]);
         if (!row) throw new Error('You cannot add a class to that term.');
-        await q(C.SET_CLASS_PUBLIC_EXTRA, [row.id, extra.level_note ?? '', extra.what_to_bring ?? '']);
-        const [made] = await q<{ made: number }>(C.GENERATE_SESSIONS, [row.id]);
-        return `Added, with ${made?.made ?? 0} session${made?.made === 1 ? '' : 's'} in the term.`;
+        const made = row.made ?? 0;
+        return `Added, with ${made} session${made === 1 ? '' : 's'} in the term.`;
       });
     },
     onSuccess: msg => { setDone(msg); qc.invalidateQueries({ queryKey: ['db'] }); },

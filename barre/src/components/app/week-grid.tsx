@@ -85,7 +85,7 @@ export function WeekGrid({ sessions, from, onOpen, readOnly = false, onAskCover 
       </label>
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[860px] table-fixed border-collapse text-[0.8125rem]">
-          <caption className="sr-only">{readOnly ? 'Classes by room and day.' : 'Classes by room and day. Drag a class to another day to move it.'}</caption>
+          <caption className="sr-only">{readOnly ? 'Classes by room and day.' : 'Classes by room and day. To move a class, open it and choose Move, or drag it to another day.'}</caption>
           <thead>
             <tr>
               <th scope="col" className="w-44 border-b-2 border-ink pb-2 pr-3 text-left align-bottom"><span className="label">Room</span></th>
@@ -164,7 +164,7 @@ export function WeekGrid({ sessions, from, onOpen, readOnly = false, onAskCover 
       {styles.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.7812rem] text-ink-3">
           {styles.map(([name, colour]) => <StyleMark key={name} colour={colour} name={name} />)}
-          {!readOnly && <span className="sm:ml-auto">Drag a class to another day to move it. Families are told.</span>}
+          {!readOnly && <span className="sm:ml-auto">Open a class and choose Move, or drag it to another day. Families are told.</span>}
         </div>
       )}
     </div>

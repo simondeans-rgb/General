@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Plus } from 'lucide-react';
 import { NewEnquirySheet } from '@/components/app/new-enquiry';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { useRows, useRow } from '@/lib/query';
 import { Button, EmptyState, Skeleton, ErrorState } from '@/components/ui';
@@ -119,9 +120,7 @@ export default function EnrolmentPage() {
 
   return (
     <Shell title="Enrolment" help={<>Everyone who might join: enquiries, trial classes and waiting lists, by stage. Share your public booking link so families can book a trial themselves; you’re told when they do.</>} subtitle="From first enquiry to a place in a class" allow={['owner', 'admin']}
-      actions={<Button size="sm" variant="primary" aria-label="New enquiry" onClick={() => setNewEnquiry(true)}>
-        <Plus className="size-4" aria-hidden /> <span className="hidden sm:inline">New enquiry</span>
-      </Button>}>
+      primary={<PrimaryAction label="New enquiry" onClick={() => setNewEnquiry(true)} />}>
       {newEnquiry && <NewEnquirySheet onClose={() => setNewEnquiry(false)}
         onBook={id => { setNewEnquiry(false); setAsked({ id, booking: true }); }} />}
       {opened && <EnquirySheet key={opened.e.id} enquiry={opened.e} startClosing={opened.closing} startBooking={opened.booking}

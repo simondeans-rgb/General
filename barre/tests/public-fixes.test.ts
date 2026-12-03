@@ -8,8 +8,10 @@ afterAll(async () => { await closeDb(); });
 const AMIR = uid(NS.user, 40);
 const slugOf = async (svc: any) => (await svc(`select slug from studio where id = $1`, [STUDIO_ID]))[0].slug as string;
 const termNow = async (svc: any) => (await svc(`select id from term where studio_id = $1 and current_date between starts_on and ends_on limit 1`, [STUDIO_ID]))[0].id as string;
+// Four and a half, whatever today is: the first trial slot is Pre-School Ballet (ages 3–5).
+const fourYearsOld = () => { const d = new Date(); d.setMonth(d.getMonth() - 54); return d.toISOString().slice(0, 10); };
 const form = (o: Record<string, unknown> = {}) => ({ contact_name: 'Sam Patel', contact_email: 'sam.patel@example.com', contact_phone: '07700 900111',
-  child_name: 'Lila Patel', child_dob: '2019-05-01', privacy_ack: true, ...o });
+  child_name: 'Lila Patel', child_dob: fourYearsOld(), privacy_ack: true, ...o });
 
 describe('public page: suitability, price and confirmation (UR-20)', () => {
   it('every class on /join has a description, a level in plain words and its ongoing price', async () => {

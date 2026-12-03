@@ -1,0 +1,338 @@
+Swayvo
+Independent expert panel product review
+November 2026 | Consolidated report from the earlier simulated panel assessment
+Review package: Swayvo-app(1).zip • Demo school: Northstar Dance Academy
+1. Executive summary and scope
+Swayvo has a substantial functional foundation spanning school administration, teaching, student development, family management, billing, safeguarding, reporting, events and examinations. Its next challenge is converting functional breadth into a dependable, effortless and commercially viable product.
+The earlier review inspected the compiled browser demonstration, implementation strings, routes and supplied visual assets. Browser access was blocked, preventing live interactive testing. The original editable source repository and production infrastructure were not supplied. Demo data are fictional; live payments and external communications are not connected. The panel perspectives are simulated, not independent human research. No changes were made.
+Strongest areas: student development, operational functionality, safeguarding design, role-specific experiences and dance-specific workflows.
+Critical priorities: production payments, external communications, authentication and tenant isolation.
+High priorities: simplifying administrative workflows and validating teacher and student experiences.
+2. Weighted assessment
+Area
+Weight
+Score /10
+Core functionality
+20%
+9
+UX and ease of use
+20%
+7.5
+Student development
+15%
+9
+UI and visual design
+10%
+8
+Administrative efficiency
+10%
+8.5
+Communication
+10%
+7
+Finance
+5%
+7
+Safeguarding, privacy and accessibility
+5%
+7
+Competitive differentiation
+5%
+8
+Corrected weighted total: 81.0/100. The earlier report stated 80.5/100; the displayed component scores actually sum to 81.0. This is a provisional assessment, not verified launch readiness.
+3. Independent panel feedback
+Dance school owner — 8.5/10
+Strong re-enrolment, class progression, pricing, reporting, imports, performances and school branding. Breadth may overwhelm small schools.
+Simplified setup by school size
+Exception-led owner dashboard
+New-term operational and financial preview
+Guided migration and reconciliation
+Actionable retention insights
+Adoption verdict: Would consider a pilot subject to payments, migration and reliability testing.
+Dance teacher — 8.5/10
+Dedicated registers, attendance, medical information, feedback, goals, class notes and cover arrangements. Detailed feedback must not create excessive administration.
+Combined end-of-class attendance, notes and feedback workflow
+Shared class feedback with individual personalisation
+Feedback completion queue and drafts
+Surface previous goals in the next register
+Test offline synchronisation and conflicts
+Adoption verdict: Would welcome the app if workflows are demonstrably faster.
+Dance student — 8/10
+Personal feedback, skills, goals, reflections, achievements, practice and development history. Avoid overly formal assessment for recreational dancers.
+Personal development summary
+Link feedback to practice resources
+Visual development journey
+Configurable tracking intensity
+Reflection without public rankings
+Adoption verdict: Would use it if feedback is updated consistently.
+Parent or guardian — 8.5/10
+Multiple children, adult bookings, absences, make-up classes, payment history, costs, events and consent. Parents should not need to monitor multiple sections.
+Consolidated family action centre
+Unified schedule, events, deadlines and costs
+Explain each payment request
+Configurable weekly family summary
+Granular guardian permissions
+Adoption verdict: Would prefer it to disconnected messages and payments if delivery is reliable.
+Communications expert — 7/10
+Office visibility, targeted messages, history and safeguarding boundaries are promising. External email and text delivery are disconnected in the demo.
+Production email and push delivery, SMS where justified
+Delivery status and failure handling
+Communication priority levels
+Non-urgent digests
+Contextual links to relevant records
+Adoption verdict: Reliable external delivery is essential.
+Learning and development systems expert — 9/10
+Competency levels, goals, history, observations, reflections and configurable tracking are strong. Recording development is not the same as facilitating it.
+Feedback-to-practice-to-progress loop
+Revisit previous goals during feedback
+Discipline-specific competency frameworks
+Meaningful development summaries
+Proportionate feedback reminders
+Adoption verdict: Strongly supports the proposition, subject to teacher and student testing.
+UX/UI design expert — 7.5 provisional/10
+Distinctive blue and peach identity, bold typography, rhythm-inspired mark and restrained functional interfaces. Feature breadth creates information architecture risk.
+Task-based usability testing across roles
+Contextual actions
+Progressive disclosure for advanced administration
+Mobile-specific workflows
+Rendered accessibility and responsive testing
+Adoption verdict: Visually credible; comprehensive usability assessment needed.
+SaaS product management expert — 8/10
+Multi-school concepts, plans, trials, branding, migration and platform administration suggest commercial ambition. Avoid expanding before validating adoption.
+Define initial customer segment
+Structured real-school pilot
+Measure adoption and feature utilisation
+Measurable onboarding success criteria
+Position development and efficiency together
+Adoption verdict: Controlled pilot rather than unrestricted launch.
+Finance and payments expert — 7/10
+Billing runs, discounts, invoices, credits, refunds, balances and exports are extensive, but live processing is unverified.
+Production payment provider integration
+Automated reconciliation
+Failed, disputed and unmatched payment queue
+Test discounts, cancellations, credits and refunds
+Audit trails and period-end reconciliation
+Adoption verdict: Do not rely on live financial administration until controls are verified.
+Safeguarding, privacy and accessibility expert — 7.5/10
+Concerns, chronologies, access logging, legal holds, retention, guardian consent disagreements and emergency information show strong design intent. Production enforcement is unverified.
+Server-side authorisation for sensitive records
+Independent security and tenant isolation testing
+Validate shared-care scenarios
+Data protection and safeguarding assessments
+WCAG 2.2 AA testing where applicable
+Adoption verdict: Further assurance required before production use involving children.
+4. Feature and workflow assessment
+Area
+Recommended focus
+Classes and timetables
+Conflict prevention, bulk administration, operational exceptions
+Terms and re-enrolment
+Preview and validate transitions
+Attendance
+Speed, offline reliability, amendments
+Trials and waiting lists
+Conversion follow-up and fair allocation
+Student and family records
+Appropriate visibility and consolidated actions
+Payments
+Live integration, reconciliation and exceptions
+Feedback, skills and resources
+Rapid personalised feedback and connected development journeys
+Communications
+Reliable external delivery
+Events and examinations
+Participant readiness, deadlines, costumes and tickets
+Reporting
+Actionable insights and exceptions
+Migration
+Validation, duplicate detection and reconciliation
+Safeguarding
+Production enforcement and independent assurance
+Branding and platform administration
+Accessibility, consistency and commercial readiness
+5. Signature development experience
+Connect existing feedback, goals, practice, reflection and progress review into a continuous Swayvo Development Loop. Surface the student’s current priority, latest teacher feedback, relevant practice and next review. Support light recreational, structured and advanced competitive tracking without public rankings or unnecessary teacher administration.
+UX focus: owner exception-led dashboard; teacher prepare–teach–register–feedback sequence; family action centre; student current priorities; billing exceptions; grouped advanced settings; distinct restricted safeguarding workspace.
+6. Scenario testing
+All live scenarios remain unverified due to the browser restriction. Implementation evidence was identified for the following workflows:
+School setup and timetable creation
+Two-child registration and billing
+Mobile attendance
+Feedback for 20 students
+Three-month development history
+Class cancellation and notification (external delivery disconnected)
+Itemised payment requests
+Overdue payments and underperforming classes
+Trial conversion
+Back-to-back teaching
+Performance organisation
+Class progression retaining history
+Prioritise cross-feature tests: cancellation credits, mid-term transfers, conflicting guardian consent, offline attendance, partial refunds after discounts, progression history and imported balances.
+7. Competitive positioning and rationalisation
+The original panel review did not independently benchmark current competitor functionality. Potential differentiators are integrated student development, family management, examinations and safeguarding. Retain core scheduling, attendance, billing, family accounts, events and safeguarding. Refine feedback, reporting, communications, onboarding and migration; consolidate development and operational actions. No specific removal is justified without interactive testing. Defer full accounting, payroll, public social networking, leaderboards, AI assessments and unrelated business tools.
+8. Prioritised improvement register
+ID
+Priority
+Recommendation
+Complexity
+SW-001
+P0
+Production authentication and server-side permissions
+XL
+SW-002
+P0
+Tenant isolation and sensitive data protection
+XL
+SW-003
+P0
+Live payment processing and reconciliation
+XL
+SW-004
+P0
+Reliable external communication delivery
+L
+SW-005
+P0
+Backup, recovery and data integrity assurance
+L
+SW-006
+P0
+Comprehensive functional regression testing
+L
+SW-007
+P0
+Safeguarding and data protection assurance
+L
+SW-008
+P0
+Offline synchronisation and conflict testing
+L
+SW-009
+P1
+Connected student development loop
+M
+SW-010
+P1
+Rapid teacher feedback workflow
+M
+SW-011
+P1
+Consolidated owner action centre
+M
+SW-012
+P1
+Consolidated family action centre
+M
+SW-013
+P1
+Guided school onboarding
+M
+SW-014
+P1
+Migration validation and reconciliation
+L
+SW-015
+P1
+Actionable student retention insights
+M
+SW-016
+P1
+Term transition preview and validation
+M
+SW-017
+P1
+Communication priority and delivery management
+M
+SW-018
+P1
+Payment exception management
+M
+SW-019
+P1
+Comprehensive accessibility testing
+M
+SW-020
+P1
+Role-specific usability testing and refinement
+L
+SW-021
+P2
+Configurable family weekly summaries
+S–M
+SW-022
+P2
+Personalised student development summaries
+M
+SW-023
+P2
+Event readiness tracking
+M
+SW-024
+P2
+Configurable competency framework templates
+M
+SW-025
+P2
+Trial student follow-up improvements
+S–M
+SW-026
+P2
+Teaching handover improvements
+M
+SW-027
+P2
+Product adoption and usage analytics
+M
+SW-028
+P2
+School configuration simplification
+M
+SW-029
+P3
+Enhanced school performance benchmarking
+L
+SW-030
+P3
+Additional accounting integrations
+L
+SW-031
+P3
+Advanced cross-school freelance teacher tools
+L
+SW-032
+P3
+Expanded development portfolio capabilities
+M
+Complexity is indicative. Validate existing functionality before implementing to avoid duplicates.
+9. Priority acceptance criteria
+SW-001/002 • Security
+Reject unauthorised server requests; enforce school isolation; log sensitive access; pass role and guardian permission tests.
+SW-003/018 • Payments
+Correctly record successful and failed payments; prevent duplicate transactions; reconcile partial refunds and credits; surface unmatched transactions.
+SW-004/017 • Communications
+Deliver urgent cancellations to appropriate recipients; expose delivery failures; respect preferences; protect sensitive notification content.
+SW-009 • Development
+Show current priorities; revisit previous goals; link practice resources; retain history after class changes.
+SW-010 • Teacher feedback
+Avoid repeated profile navigation; support personalisation and drafts; share only with authorised recipients.
+SW-011 • Owner actions
+Surface unfinished registers and overdue accounts; link to resolution; update resolved issues; enforce permissions.
+SW-012 • Family actions
+Show relevant actions across children; identify child or activity; update completion; respect guardian permissions.
+SW-014 • Migration
+Preview invalid records; reconcile opening balances; detect duplicates; report completion.
+SW-015 • Retention
+Identify attendance changes transparently; record authorised follow-up; avoid definitive predictions.
+SW-016 • Term transitions
+Identify capacity conflicts; show financial changes and unresolved decisions; preserve historical records.
+10. Roadmap and quick wins
+Phase 1: Production readiness — authentication, isolation, payments, communications, recovery, safeguarding and regression testing.
+Phase 2: Operational efficiency — onboarding, migration, action centres, term transitions and repetitive workflows.
+Phase 3: Student development — connect feedback, competencies, goals, practice and progress.
+Phase 4: Growth — validate retention benefits, commercial onboarding and customer-led enhancements.
+Suggested effort allocation: 40% production readiness, 30% workflow refinement, 20% development integration, 10% new functionality. This is not an engineering estimate.
+Quick wins: surface previous goals, next family action, contextual message links, upcoming costs, unfinished registers, trial follow-ups, parental visibility explanations, direct report actions, grouped settings and clearer offline states.
+11. Final panel verdict
+Recommend Swayvo for demonstration and structured pilot evaluation, but not yet as a verified production replacement. Principal barriers are unverified infrastructure, payments, external communications, complexity and lack of real-user and migration testing. Strongest selling points are integrated development, dance-specific operations, family accounts, safeguarding design and distinctive role-based experiences.
+The next development cycle should make Swayvo reliable, effortless, connected and distinctive rather than simply adding features. A compelling proposition is a platform that helps dance schools run better and their students dance better.
+Document note: this is a consolidated edition of the earlier expert panel feedback, not a new review. The subsequent competitor pricing analysis is separate and is not included here.

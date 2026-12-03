@@ -7,7 +7,9 @@
  * security do the work in both runtimes:
  *
  *   browser demo  PGlite (Postgres compiled to WASM), persisted to IndexedDB
- *   server        node-postgres against Postgres or Supabase
+ *   hosted        the browser posts { hash, params } to /api/db; the server
+ *                 runs only allowlisted SQL, as the user its verified
+ *                 Supabase token says (src/lib/server/db-route.ts)
  *
  * The demo is therefore not a mock. It runs the same migrations and the same
  * policies, so a guardian genuinely cannot read another family's records —
@@ -15,6 +17,8 @@
  */
 import type { PGlite } from '@electric-sql/pglite';
 import { SCHEMA_HASH } from './migrations/fingerprint';
+import { HOSTED } from './mode';
+import { sqlHash } from './sql-hash';
 
 /** Where the prebuilt PGlite runtime is served from (see scripts/copy-pglite.mjs). */
 const PGLITE_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/pglite/index.js`;
@@ -160,6 +164,7 @@ const SEED_STEPS = 40;
 const secs = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
 
 export function getDb(): Promise<PGlite> {
+  if (HOSTED) return Promise.reject(new Error('hosted mode has no database in the browser'));
   ready ??= boot();
   return ready;
 }
@@ -297,6 +302,7 @@ function exclusive<T>(work: () => Promise<T>): Promise<T> {
 
 /** Wipe and rebuild — the demo's "start again" button. */
 export async function resetDemo(): Promise<void> {
+  if (HOSTED) return;
   const db = await getDb();
   await exclusive(() => install(db, fingerprint()));
 }
@@ -306,6 +312,7 @@ export async function resetDemo(): Promise<void> {
  * exactly as Supabase does per request, so nothing leaks between callers.
  */
 export async function runAs<T>(session: Session, fn: (q: Query) => Promise<T>): Promise<T> {
+  if (HOSTED) return fn(hostedQuery('write', session));
   const db = await getDb();
   return exclusive(() => runAsNow(db, session, fn));
 }
@@ -324,8 +331,12 @@ async function runAsNow<T>(db: PGlite, session: Session, fn: (q: Query) => Promi
   const result = await db.transaction(async tx => {
     await tx.query(`select set_config('request.jwt.claims', $1, true)`, [claims(session)]);
     await tx.exec('set local role authenticated');
-    const q: Query = async <T,>(sql: string, params?: unknown[]) =>
-      (await tx.query<T>(sql, params as any[])).rows;
+    const q: Query = async <T,>(sql: string, params?: unknown[]) => {
+      const t0 = performance.now();
+      const rows = (await tx.query<T>(sql, params as any[])).rows;
+      logQuery(session, sql, params, performance.now() - t0, rows.length, 'write');
+      return rows;
+    };
     return fn(q);
   });
   await persist(db);
@@ -338,12 +349,15 @@ async function persist(db: PGlite) {
   await (db as unknown as { syncToFs?: () => Promise<void> }).syncToFs?.();
 }
 
-/** Opt-in timing log for diagnosing slow screens: set
+/** Opt-in log for diagnosing slow screens, and for checking the hosted
+ *  allowlist covers everything the app runs (scripts/allowlist-crawl.mts): set
  *  `globalThis.__barreQueryLog = []` (in devtools, or a test browser) and every
- *  read is appended with its time in the database. Off unless asked for. */
-function logQuery(session: Session, sql: string, params: unknown[] | undefined, ms: number, rows: number) {
+ *  statement — reads, and each statement of a write — is appended with its
+ *  time in the database. Off unless asked for. */
+function logQuery(session: Session, sql: string, params: unknown[] | undefined, ms: number, rows: number,
+                  kind: 'read' | 'write' = 'read') {
   const log = (globalThis as { __barreQueryLog?: unknown[] }).__barreQueryLog;
-  if (Array.isArray(log)) log.push({ userId: session?.userId ?? null, role: session?.role ?? null, sql, params, ms, rows });
+  if (Array.isArray(log)) log.push({ userId: session?.userId ?? null, role: session?.role ?? null, kind, sql, params, ms, rows });
 }
 
 /** Reads: one statement in a READ ONLY transaction, then rolled back.
@@ -353,6 +367,7 @@ function logQuery(session: Session, sql: string, params: unknown[] | undefined, 
  *  and the members of a suspended school. Postgres refuses any write in such a
  *  transaction, so neither has a path to change anything. */
 export async function readAs<T = Row>(session: Session, sql: string, params?: unknown[]): Promise<T[]> {
+  if (HOSTED) return hostedQuery('read', session)<T>(sql, params);
   const db = await getDb();
   return exclusive(() => readAsNow<T>(db, session, sql, params));
 }
@@ -368,6 +383,66 @@ async function readAsNow<T>(db: PGlite, session: Session, sql: string, params?: 
     await tx.rollback();
     return rows;
   });
+}
+
+/* ── Hosted mode ──────────────────────────────────────────────────────────
+   The browser holds no database and no credentials for one. Each statement
+   is sent as its hash and bound parameters; the server runs it only if it is
+   one the app was built with (src/lib/db/allowlist.generated.ts), as the
+   person the Supabase access token proves, never as whoever the body claims.
+
+   A write that issues several statements sends each as its own request (and
+   transaction): the saves that must land whole are one database call each
+   (migration 0089; docs/ARCHITECTURE.md lists the rest). */
+
+type HostedAuth = { token: () => Promise<string | null>; signedOut?: () => void };
+let hostedAuth: HostedAuth = { token: async () => null };
+/** The session layer (lib/auth/session.tsx) supplies the current access token. */
+export function setHostedAuth(a: HostedAuth) { hostedAuth = a; }
+
+const API = `${BASE}/api/db/`;
+
+function encodeParam(v: unknown): unknown {
+  if (v instanceof Uint8Array) {
+    let s = ''; for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000));
+    return { $bytes: btoa(s) };
+  }
+  return v;
+}
+function revive(rows: Row[], types: Record<string, 'date' | 'date[]' | 'bytes'> | undefined): Row[] {
+  const cols = Object.entries(types ?? {});
+  if (!cols.length) return rows;
+  for (const r of rows) for (const [k, t] of cols) {
+    const v = r[k];
+    if (v == null) continue;
+    if (t === 'date') r[k] = new Date(v as string);
+    else if (t === 'date[]' && Array.isArray(v)) r[k] = v.map(x => x == null ? x : new Date(x as string));
+    else if (t === 'bytes' && typeof v === 'string') r[k] = Uint8Array.from(atob(v), c => c.charCodeAt(0));
+  }
+  return rows;
+}
+
+function hostedQuery(mode: 'read' | 'write', session: Session): Query {
+  return async <T,>(sql: string, params?: unknown[]) => {
+    const [hash, token] = await Promise.all([sqlHash(sql), hostedAuth.token()]);
+    const t0 = performance.now();
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      // `studio` only narrows which of a person's schools is shown (0032); who they are is the token's.
+      body: JSON.stringify({ mode, hash, params: (params ?? []).map(encodeParam), studio: session?.studio ?? null }),
+      cache: 'no-store',
+    });
+    let out: { rows?: Row[]; types?: Record<string, 'date' | 'date[]' | 'bytes'>; error?: string };
+    try { out = await res.json(); } catch { out = { error: 'Something went wrong on the server. Try again in a moment.' }; }
+    if (!res.ok || !out.rows) {
+      if (res.status === 401) hostedAuth.signedOut?.();
+      throw new Error(out.error ?? 'Something went wrong on the server. Try again in a moment.');
+    }
+    const rows = revive(out.rows, out.types) as T[];
+    logQuery(session, sql, params, performance.now() - t0, rows.length, mode);
+    return rows;
+  };
 }
 
 /** The browser's build, read and write paths against a PGlite you supply:

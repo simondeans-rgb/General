@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Suspense } from 'react';
 import { Search, CameraOff, Plus, Pencil, HeartPulse, UserPlus, Upload, ShieldAlert } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { ImportWizard } from '@/components/app/import-wizard';
 import { DetailPanel, DetailSection, KeyValue } from '@/components/app/detail-panel';
@@ -55,14 +56,10 @@ function People() {
 
   return (
     <Shell title="People" help={<>Families, students and staff. Import a spreadsheet to get started, then invite families to the app. For the children they teach, teachers see allergies, conditions, medication, the emergency plan, emergency contacts and photo consent — never the family doctor or the rest of the record.</>} allow={['owner', 'admin']}
-      actions={<div className="flex gap-2">
-        {tab !== 'staff' && <Button size="sm" aria-label="Import" onClick={() => setImporting(true)}>
+      actions={tab !== 'staff' ? <Button size="sm" aria-label="Import" onClick={() => setImporting(true)}>
           <Upload className="size-4" aria-hidden /> <span className="hidden sm:inline">Import</span>
-        </Button>}
-        <Button size="sm" variant="primary" aria-label={ADD_LABEL[tab]} onClick={() => setAdding(true)}>
-          <Plus className="size-4" aria-hidden /> <span className="hidden sm:inline">{ADD_LABEL[tab]}</span>
-        </Button>
-      </div>}>
+        </Button> : undefined}
+      primary={<PrimaryAction label={ADD_LABEL[tab]} onClick={() => setAdding(true)} />}>
       {importing && <ImportWizard onClose={() => setImporting(false)} />}
       <div className="mx-auto max-w-[1240px]">
         <div className="mb-6 flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-line">

@@ -11,6 +11,7 @@ import { useRows } from '@/lib/query';
 import { PracticeLog } from '@/components/app/practice';
 import { StudentConsents } from '@/components/app/consents';
 import { Goals, Milestones } from '@/components/app/progress';
+import { NowWorkingOn } from '@/components/app/now-working-on';
 import { EmptyState, Skeleton, ErrorState } from '@/components/ui';
 import * as H from '@/lib/repos/hub';
 import * as P from '@/lib/repos/progress';
@@ -31,7 +32,6 @@ export default function LearnHome() {
   const to = React.useMemo(() => { const d = new Date(from); d.setDate(d.getDate() + 14); return d.toISOString(); }, [from]);
 
   const timetable = useRows<any>(['learn-timetable', from], H.MY_TIMETABLE, [from, to]);
-  const feedback = useRows<H.Feedback>(['learn-feedback'], H.STUDENT_FEEDBACK);
   const events = useRows<H.EventRow>(['learn-events'], H.EVENTS);
   const resources = useRows<H.Resource>(['learn-resources'], H.RESOURCES);
   const me = useRows<{ id: string }>(['student-self'], `select app.student_self_id() as id`);
@@ -45,13 +45,14 @@ export default function LearnHome() {
   const upcoming = (timetable.data ?? []).filter(s => s.status !== 'cancelled');
   const next = upcoming[0];
   const after = upcoming.slice(1, 4);
-  const latest = feedback.data?.[0];
   const myEvents = (events.data ?? []).filter(e => e.my_status === 'confirmed' || e.kind === 'private_lesson');
 
   return (
     <Shell title="Today" subtitle={dateLong(new Date())} allow={['student']}>
       <div className="mx-auto grid max-w-[1080px] gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <div className="min-w-0 space-y-10">
+          {/* What they are working on comes first (SW-009): goal, latest words, practice, next look. */}
+          {myId && <NowWorkingOn studentId={myId} student />}
           {/* The next class: the one number worth making big. */}
           {timetable.isLoading && <Skeleton className="h-36" />}
           {timetable.error != null && <ErrorState error={timetable.error} onRetry={() => timetable.refetch()} />}
@@ -93,25 +94,6 @@ export default function LearnHome() {
           <MakeUpOffers />
           {!next && !timetable.isLoading && (
             <EmptyState title="Nothing coming up" body="Your classes show here once the next term is published." />
-          )}
-
-          {/* The teacher's latest words, as they wrote them. */}
-          {latest && (
-            <section aria-labelledby="fb-h">
-              <SectionHead id="fb-h" title="Latest from your teacher" href="/learn/feedback" link="All feedback" />
-              <figure className="pt-3">
-                {latest.headline && <p className="font-semibold">{latest.headline}</p>}
-                {latest.going_well && <blockquote className="mt-1 text-[1.0625rem] leading-snug">“{latest.going_well}”</blockquote>}
-                {latest.work_on && (
-                  <p className="mt-2.5 border-l-2 border-accent pl-3 text-[0.9062rem] text-ink-2">
-                    <span className="font-semibold text-ink">To work on: </span>{latest.work_on}
-                  </p>
-                )}
-                <figcaption className="mt-2 text-[0.8125rem] text-ink-3">
-                  {[latest.author, latest.class_name, relativeDay(latest.shared_at!)].filter(Boolean).join(' · ')}
-                </figcaption>
-              </figure>
-            </section>
           )}
 
           {myId && <PracticeLog studentId={myId} />}

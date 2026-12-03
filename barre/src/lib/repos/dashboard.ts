@@ -15,7 +15,7 @@ export type TodayCounts = {
 
 export const TODAY_COUNTS = `
 with todays as (
-  select cs.* from class_session cs
+  select cs.id, cs.class_id, cs.status, cs.teacher_id from class_session cs
    where cs.deleted_at is null
      and (cs.starts_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date
 )
@@ -209,7 +209,8 @@ export const MOVE_SESSION = `select app.move_session($1, $2::timestamptz, $3, $4
 export const COVER_SESSION = `select app.cover_session($1, $2, $3, $4, $5, $6)`;
 /** What the teacher is already doing around this session, with travel time between sites. */
 export const COVER_CLASHES = `select session_id, class_name, starts_at, ends_at, location, needs_travel from app.cover_clashes($1, $2)`;
-export const SESSION_HANDOVER = `select handover_note from class_session where id = $1`;
+/** Kept apart from the session, which families can read (SW-026). */
+export const SESSION_HANDOVER = `select note as handover_note from app.cover_handovers($1)`;
 export const STAFF_OPTIONS = `select id, display_name from staff_member where status = 'active' and deleted_at is null order by display_name`;
 export const ROOM_OPTIONS = `select r.id, l.name || ' · ' || r.name as name from room r join location l on l.id = r.location_id
   where r.deleted_at is null order by l.name, r.name`;
@@ -262,3 +263,27 @@ export const ATTENTION_TRIAL_FEEDBACK = `select * from app.trials_to_decide(
 export type ExamFeesUnpaid = { session_id: string; title: string; exam_on: string; unpaid: number; unbilled: number; owed_minor: number };
 export const ATTENTION_EXAM_FEES = `select * from app.exam_fees_unpaid(
   (select id from studio where id in (select app.studio_ids()) limit 1))`;
+
+/* ── Round 6 (migration 0080) ───────────────────────────────────────────── */
+/** Accounts past their due date (SW-011). Row-level security limits a
+ *  location-limited administrator to their own families. */
+export type OverdueAccounts = { families: number; invoices: number; overdue_minor: string; oldest_due: string | null };
+export const ATTENTION_OVERDUE = `
+select count(distinct family_id)::int as families, count(*)::int as invoices,
+       coalesce(sum(total_minor - paid_minor), 0)::bigint as overdue_minor, min(due_on) as oldest_due
+  from invoice
+ where deleted_at is null and status in ('issued','part_paid') and due_on < current_date and total_minor > paid_minor`;
+
+/** Trials attended and not converted, past the school's follow-up day (SW-025). */
+export type TrialFollowUp = { trial_id: string; enquiry_id: string | null; child: string; class_name: string;
+  attended_on: string; days: number; recommendation: string | null; reminded_at: string | null };
+export const ATTENTION_TRIAL_FOLLOW_UP = `select * from app.trials_to_follow_up(
+  (select id from studio where id in (select app.studio_ids()) limit 1))`;
+
+/** Children whose attendance, re-enrolment or account suggests a call (SW-015), not yet followed up. */
+export type RetentionSignal = { student_id: string; student: string; family_id: string; family: string;
+  class_id: string | null; class_name: string | null; signal: 'attendance' | 'not_reenrolled' | 'overdue';
+  reason: string; since: string | null; open: boolean; follow_up: 'called' | 'emailed' | 'not_needed' | null;
+  follow_up_note: string | null; follow_up_by: string | null; follow_up_at: string | null };
+export const ATTENTION_RETENTION = `select * from app.retention_signals(
+  (select id from studio where id in (select app.studio_ids()) limit 1)) where open`;

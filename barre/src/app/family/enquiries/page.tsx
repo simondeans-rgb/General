@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MessageSquarePlus } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { useFamilyVoice } from '@/components/app/adult-self';
 import { useRows } from '@/lib/query';
@@ -33,9 +34,7 @@ export default function ParentEnquiries() {
 
   return (
     <Shell title="Ask the studio" allow={['guardian']}
-      actions={<Button size="sm" variant="primary" onClick={() => setAsking(true)}>
-        <MessageSquarePlus className="size-4" aria-hidden /> Ask a question
-      </Button>}>
+      primary={<PrimaryAction label="Ask a question" icon={MessageSquarePlus} onClick={() => setAsking(true)} />}>
       <div className="mx-auto max-w-2xl">
         {requests.isLoading && <div className="space-y-3">{[0, 1].map(i => <Skeleton key={i} className="h-20" />)}</div>}
         {requests.error != null && <ErrorState error={requests.error} onRetry={() => requests.refetch()} />}

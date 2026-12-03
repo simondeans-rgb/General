@@ -24,6 +24,7 @@ import { SchoolSwitcher } from './school-switcher';
 import { useBrandedInstall } from './pwa';
 import { NotificationBell } from './notifications';
 import { ScopeNotice } from './role-scope';
+import { useSimpleMode } from './simple-mode';
 import { useLocationHash, sectionActive, onSectionClick } from './section-hash';
 import dynamic from 'next/dynamic';
 // Office-only, so families and teachers never download it (R-062).
@@ -133,11 +134,16 @@ function useDesktop(): boolean {
 export const HEADER_ICON = 'grid size-[max(44px,1.5rem)] shrink-0 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink';
 
 export function Shell({
-  title, subtitle, actions, children, allow, help, actionsInline, noSchoolSwitch,
+  title, subtitle, actions, primary, children, allow, help, actionsInline, noSchoolSwitch,
 }: {
   title: string;
   subtitle?: React.ReactNode;
+  /** The screen's other buttons. On a phone they sit on a row of their own under
+   *  the title, always with their words; on a computer, in line before `primary`. */
   actions?: React.ReactNode;
+  /** The screen's one main action (the blue button). Always in the same place on
+   *  every screen: the far right of the title row. */
+  primary?: React.ReactNode;
   children: React.ReactNode;
   allow: Role[];
   /** A short "what is this screen for" note (R-061). */
@@ -177,6 +183,12 @@ export function Shell({
   // A teacher's "just registers" setting (F14): Today alone in the tab bar, the rest under More.
   const regOnly = useRows<{ on: boolean }>(['register-only'], `select app.my_register_only() as on`, [],
     { enabled: session?.role === 'teacher' }).data?.[0]?.on === true;
+  // Simpler mode trims the office's tabs (SW-028): Events only for a school
+  // that does exams, shows or competitions, and the audit history waits
+  // behind "Show advanced settings". Nothing is deleted.
+  const simpleMode = useSimpleMode();
+  const trim = (href: string) => simpleMode.hide && (href === '/account#history'
+    || (href === '/events' && !simpleMode.offers('exams') && !simpleMode.offers('shows') && !simpleMode.offers('competitions')));
 
   React.useEffect(() => {
     if (loaded && !session) router.replace('/');
@@ -230,7 +242,8 @@ export function Shell({
     : regOnly && session.role === 'teacher'
       ? NAV.teacher.map(n => n.href === '/teach' ? { ...n, primary: true } : n)
       : NAV[session.role]).map(n => n.sub && (session.role !== 'owner' || session.platform || session.support)
-      ? { ...n, sub: n.sub.filter(x => !x.ownerOnly) } : n);
+      ? { ...n, sub: n.sub.filter(x => !x.ownerOnly) } : n)
+    .map(n => n.sub ? { ...n, sub: n.sub.filter(x => !trim(x.href)) } : n);
 
   const office = session.role === 'owner' || session.role === 'admin';
   const area = nav.find(i => i.sub && i.sub.length > 1 && groupActive(pathname, i));
@@ -276,11 +289,11 @@ export function Shell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-line bg-surface">
           <div className={cn('relative flex flex-wrap items-center gap-y-2 lg:min-h-[68px] lg:flex-nowrap lg:gap-x-3 lg:px-8 lg:py-2.5',
-            compact ? 'gap-x-1 py-1 pl-4 pr-2 [&>button]:size-[44px]' : 'min-h-14 gap-x-2 px-4 py-2.5')}>
+            compact ? 'gap-x-1 py-1 pl-4 pr-2 [&>button]:size-[44px]' : 'min-h-14 gap-x-1 px-4 py-2.5 sm:gap-x-2')}>
             {/* At large text the title needs the room: the school's name stays at the foot of the page. */}
             {!compact && (branded
-              ? <SchoolMark name={studio!.name} logo={logoFor(studio!)} className="size-8 shrink-0 lg:hidden" />
-              : <SwayvoIcon className="size-8 shrink-0 lg:hidden" />)}
+              ? <SchoolMark name={studio!.name} logo={logoFor(studio!)} className="mr-1 size-8 shrink-0 lg:hidden" />
+              : <SwayvoIcon className="mr-1 size-8 shrink-0 lg:hidden" />)}
             {/* At least 7rem for the title: with large text the buttons wrap to a second row instead. */}
             <div className={cn('min-w-0 flex-1', !compact && 'min-w-[min(100%,7rem)]')}>
               <h1 className="page-title line-clamp-2 break-words tracking-tight [hyphens:auto]">
@@ -305,10 +318,14 @@ export function Shell({
                 <MoreVertical className="size-[1.125rem]" aria-hidden />
               </button>
             )}
-            {/* The page's own buttons: in the title row when they fit, else on a row of their own. */}
-            {actions && !compact && (
-              <div className={cn('flex justify-end', actionsInline ? '' : 'order-last ml-auto lg:order-none lg:ml-0')}>{actions}</div>
+            {/* The page's other buttons: inline on a computer; on a phone a row of their own,
+                with their words shown (icons alone were not clear enough). */}
+            {actions && !compact && (actionsInline
+              ? <div className="flex justify-end">{actions}</div>
+              : <div className="order-last flex w-full flex-wrap gap-2 lg:order-none lg:w-auto lg:justify-end [&_.hidden.sm\:inline]:inline [&_.sm\:hidden]:hidden">{actions}</div>
             )}
+            {/* The one main action: always last in the title row, on every screen. */}
+            {primary && <div className="flex shrink-0 justify-end">{primary}</div>}
           </div>
           {compact && (
             /* Kept mounted while closed, so a sheet an action opens keeps its state. */

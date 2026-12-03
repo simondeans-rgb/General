@@ -143,3 +143,27 @@ export const UPDATE_STUDIO = `
 update studio set name = $2, timezone = $3, contact_email = nullif(btrim($4),''),
        contact_phone = nullif(btrim($5),''), privacy_notice_url = nullif(btrim($6),''), updated_at = now()
  where id = $1 returning id`;
+
+/** Getting started: one count per step, non-zero when the step is done
+ *  (the onboarding page). Keyed by the step. */
+export const SETUP_STEP_COUNTS: Record<string, string> = {
+  studio: `select count(*)::int n from studio where contact_email is not null and deleted_at is null`,
+  brand: `select (brand_colour is not null or logo_url is not null)::int n from studio`,
+  privacy: `select (privacy_notice_url is not null)::int n from studio`,
+  dsl: `select (dsl_user_id is not null)::int n from studio`,
+  locations: `select count(*)::int n from location where deleted_at is null`,
+  styles: `select count(*)::int n from dance_style where deleted_at is null`,
+  frameworks: `select count(*)::int n from framework_skill where deleted_at is null`,
+  terms: `select count(*)::int n from term where deleted_at is null`,
+  staff: `select count(*)::int n from staff_member where deleted_at is null`,
+  classes: `select count(*)::int n from class where deleted_at is null`,
+  families: `select count(*)::int n from family where deleted_at is null`,
+  discounts: `select count(*)::int n from discount_rule where enabled and deleted_at is null`,
+  payments: `select count(*)::int n from billing_run`,
+};
+export const ONBOARDING_COUNTS = Object.entries(SETUP_STEP_COUNTS)
+  .map(([key, count]) => `select '${key}' as key, n from (${count}) x`).join('\nunion all\n');
+
+/** The first-timetable card's save, as one call (0089). $1 is
+ *  { place?, term?: {name, from, to}, term_id?, location_id?, style?, classes: [...] }. */
+export const CREATE_FIRST_TIMETABLE = `select * from app.create_first_timetable($1::jsonb)`;

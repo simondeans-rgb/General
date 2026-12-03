@@ -5,9 +5,12 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, PenSquare, Send, Plus } from 'lucide-react';
+import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
 import { RecordSheet } from '@/components/app/record-sheet';
 import { Automations } from '@/components/app/automations';
+import { DeliveryProblems, MessageDelivery, PRIORITY_HELP, PRIORITY_OPTIONS } from '@/components/app/delivery';
+import { Advanced, useSimpleMode } from '@/components/app/school-profile';
 import { removeWithUndo, useRemoving } from '@/components/app/undo';
 import { useRows } from '@/lib/query';
 import { runAs } from '@/lib/db/client';
@@ -23,7 +26,7 @@ import * as H from '@/lib/repos/hub';
 import { relativeDay, time, dayDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
-type Tab = 'families' | 'broadcasts' | 'templates' | 'automations';
+type Tab = 'families' | 'broadcasts' | 'delivery' | 'templates' | 'automations';
 
 export default function InboxPage() {
   return <Suspense fallback={<div className="min-h-dvh" />}><Inbox /></Suspense>;
@@ -32,6 +35,10 @@ export default function InboxPage() {
 function Inbox() {
   const { selected: family, select } = useSelection('family');
   const [tab, setTab] = React.useState<Tab>('families');
+  // ?tab=delivery opens Delivery problems (from Today, or a message's delivery list).
+  const asked = useSearchParams().get('tab');
+  React.useEffect(() => { if (asked === 'delivery' || asked === 'broadcasts') setTab(asked); }, [asked]);
+  const problems = useRows<{ n: number }>(['att-delivery'], I.ATTENTION_DELIVERY).data?.[0]?.n ?? 0;
   // ?compose=class opens the composer — the assistant's "message a class" lands here.
   const [composing, setComposing] = React.useState(false);
   const compose = useSearchParams().get('compose');
@@ -39,14 +46,14 @@ function Inbox() {
   const threads = useRows<I.Thread>(['threads'], I.THREADS);
   const requests = useRows<{ id: string }>(['pending-requests'], H.PENDING_REQUESTS);
   const unread = threads.data?.reduce((n, t) => n + t.unread, 0) ?? 0;
+  // Automations wait behind "Show advanced settings" in simpler mode (SW-028).
+  const { hide } = useSimpleMode();
+  const shown: Tab = hide && tab === 'automations' ? 'families' : tab;
 
   return (
     <Shell title="Inbox" allow={['owner', 'admin']}
       subtitle={threads.data ? (unread ? `${unread} unread from families` : 'All caught up') : undefined}
-      actions={<Button size="sm" variant="primary" onClick={() => setComposing(true)}>
-        <PenSquare className="size-4" aria-hidden /> <span className="hidden sm:inline">New message</span>
-        <span className="sm:hidden">New</span>
-      </Button>}>
+      primary={<PrimaryAction label="New message" icon={PenSquare} onClick={() => setComposing(true)} />}>
       <div className="mx-auto max-w-[1240px]">
         {/* Structured requests have their own queue; say so rather than
             splitting the office's attention across two unexplained places. */}
@@ -59,19 +66,22 @@ function Inbox() {
           </Link>
         )}
 
-        <ViewTabs label="Inbox sections" value={tab} onChange={setTab} className={cn('mb-5 border-b border-line', family && tab === 'families' && 'hidden lg:flex')}
-          options={[['families', unread > 0 ? `Families · ${unread}` : 'Families'], ['broadcasts', 'Groups'], ['templates', 'Templates'], ['automations', 'Automations']]} />
+        <ViewTabs label="Inbox sections" value={shown} onChange={setTab} className={cn('mb-5 border-b border-line', family && shown === 'families' && 'hidden lg:flex')}
+          options={[['families', unread > 0 ? `Families · ${unread}` : 'Families'], ['broadcasts', 'Groups'],
+            ['delivery', problems > 0 ? `Delivery · ${problems}` : 'Delivery'], ['templates', 'Templates'], ...(hide ? [] : [['automations', 'Automations'] as [Tab, string]])]} />
 
-        <div className={cn(tab === 'families' && 'lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8')}>
+        <div className={cn(shown === 'families' && 'lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8')}>
           {/* On a phone the list and the conversation are separate screens. */}
-          <div className={cn('min-w-0', family && tab === 'families' && 'hidden lg:block', tab !== 'families' && 'max-w-3xl')}>
-            {tab === 'families' && <ThreadList threads={threads} selected={family} onSelect={select} />}
-            {tab === 'broadcasts' && <BroadcastList />}
-            {tab === 'templates' && <TemplateList />}
-            {tab === 'automations' && <Automations />}
+          <div className={cn('min-w-0', family && shown === 'families' && 'hidden lg:block', shown !== 'families' && 'max-w-3xl')}>
+            {shown === 'families' && <ThreadList threads={threads} selected={family} onSelect={select} />}
+            {shown === 'broadcasts' && <BroadcastList />}
+            {shown === 'delivery' && <DeliveryProblems />}
+            {shown === 'templates' && <TemplateList />}
+            {shown === 'automations' && <Automations />}
+            {hide && (shown === 'templates' || shown === 'broadcasts') && <div className="mt-10"><Advanced what="automations, the messages that send themselves">{null}</Advanced></div>}
           </div>
 
-          {tab === 'families' && (
+          {shown === 'families' && (
             <div className={cn('min-w-0', !family && 'hidden lg:block')}>
               {family
                 ? <Conversation familyId={family} onBack={() => select(null)} />
@@ -129,6 +139,10 @@ function Conversation({ familyId, onBack }: { familyId: string; onBack: () => vo
   const messages = useRows<I.Message>(['conversation', familyId], I.CONVERSATION, [familyId]);
   const thread = useRows<I.Thread>(['threads'], I.THREADS).data?.find(t => t.family_id === familyId);
   const templates = useRows<I.Template>(['templates'], I.TEMPLATES);
+  // How the office's own messages went out (SW-004).
+  const outIds = messages.data?.filter(m => !m.inbound).map(m => m.id) ?? [];
+  const delivery = useRows<I.DeliverySummary>(['delivery-summary', familyId, outIds.length], I.DELIVERY_SUMMARY, [outIds], { enabled: outIds.length > 0 });
+  const deliveryOf = (id: string) => delivery.data?.find(d => d.communication_id === id);
   const [draft, setDraft] = React.useState('');
   const end = React.useRef<HTMLDivElement>(null);
 
@@ -201,6 +215,7 @@ function Conversation({ familyId, onBack }: { familyId: string; onBack: () => vo
                   <p className={cn('mt-1.5 text-[0.75rem]', m.inbound ? 'text-ink-3' : 'text-ink-invert opacity-75')}>
                     {m.sender ?? (m.inbound ? thread?.family_name : 'Studio')} · {time(m.sent_at)}
                     {m.private && ` · only ${m.private_name ?? 'one guardian'} and the office`}
+                    {!m.inbound && deliveryOf(m.id) && <DeliveryWords d={deliveryOf(m.id)!} />}
                   </p>
                 </div>
               </div>
@@ -302,6 +317,7 @@ function ReachSheet({ message, onClose }: { message: { id: string; subject: stri
           </li>
         ))}
       </ul>
+      {!message.scheduled && <MessageDelivery id={message.id} />}
     </RecordSheet>
   );
 }
@@ -384,6 +400,8 @@ function Composer({ onClose, onSentDirect }: { onClose: () => void; onSentDirect
   const [body, setBody] = React.useState('');
   const [sent, setSent] = React.useState<string | null>(null);
   const [later, setLater] = React.useState('');
+  const [priority, setPriority] = React.useState<I.Priority>('normal');
+  const [sensitive, setSensitive] = React.useState(false);
   const at = later ? new Date(later).toISOString() : null;
   const families = useRows<{ id: string; name: string; guardian: string | null }>(
     ['family-options'], `select f.id, f.name, (select g.full_name from guardian g where g.family_id = f.id
@@ -406,12 +424,9 @@ function Composer({ onClose, onSentDirect }: { onClose: () => void; onSentDirect
 
   const send = useMutation({
     mutationFn: () => runAs(session, q =>
-      at ? (audience === 'family' ? q(I.SEND_DIRECT_AT, [familyId, subject, body, at])
-            : audience === 'class' ? q(I.SEND_CLASS_AT, [classId, subject, body, at])
-            : q(I.SEND_STUDIO_AT, [subject, body, at]))
-      : audience === 'family' ? q(I.SEND_DIRECT, [familyId, subject, body])
-      : audience === 'class' ? q(I.SEND_CLASS, [classId, subject, body])
-      : q(I.SEND_STUDIO, [subject, body])),
+      audience === 'family' ? q(I.COMPOSE_DIRECT, [familyId, subject, body, at, priority, sensitive])
+      : audience === 'class' ? q(I.COMPOSE_CLASS, [classId, subject, body, at, priority, sensitive])
+      : q(I.COMPOSE_STUDIO, [subject, body, at, priority, sensitive])),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['db'] });
       if (at) { setSent(`scheduled for ${relativeDay(at)} at ${time(at)}. Families see it then`); return; }
@@ -472,13 +487,31 @@ function Composer({ onClose, onSentDirect }: { onClose: () => void; onSentDirect
           className="w-full rounded-[var(--radius-md)] border border-line-strong bg-surface p-3 text-sm
                      focus:border-accent-line focus:outline-none focus:ring-4 focus:ring-accent-line/12" />
       </Field>
+      <Choice label="How urgent" layout="grid" className="grid-cols-3" tick="corner" value={priority} onChange={setPriority}
+        options={PRIORITY_OPTIONS.map(o => ({ value: o.value, label: o.label }))} />
+      <p className="-mt-2 text-[0.8125rem] text-ink-3">{PRIORITY_HELP[priority]}</p>
+      <label className="flex items-start gap-2.5 text-sm">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" checked={sensitive}
+          onChange={e => setSensitive(e.target.checked)} />
+        <span className="font-semibold">Keep the detail in the app
+          <span className="block text-[0.8125rem] font-normal text-ink-3">Emails, texts and phone alerts say only that there is a new message, with a link. Use it for anything about health, safety or money.</span></span>
+      </label>
       <Field label="Send later" htmlFor="cm-at" hint="Leave empty to send now. Up to 60 days ahead.">
         <Input id="cm-at" type="datetime-local" value={later} onChange={e => setLater(e.target.value)}
                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)} />
       </Field>
       <p className="text-[0.8125rem] text-ink-3">
-        Delivered in the app. Email and text delivery aren’t connected yet.
+        Delivered in the app, and by email or phone alert as each family chose. Email and text providers aren’t connected in this build, so copies wait in the outbox.
       </p>
     </RecordSheet>
   );
+}
+
+/** How one of the office's messages went out, in a few words. */
+function DeliveryWords({ d }: { d: I.DeliverySummary }) {
+  if (d.problems > 0) return <> · <Link href="/inbox?tab=delivery" className="font-semibold underline underline-offset-2">Not delivered: fix</Link></>;
+  if (d.delivered > 0) return <> · Delivered</>;
+  if (d.sent > 0) return <> · Sent</>;
+  if (d.waiting > 0) return <> · Waiting to send</>;
+  return null;
 }
