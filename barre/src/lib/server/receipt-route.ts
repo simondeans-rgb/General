@@ -11,7 +11,8 @@
  *   brevo     Brevo does not sign its webhooks, so the URL carries a secret: HTTP
  *             Basic auth whose password is BREVO_WEBHOOK_SECRET
  *             (https://swayvo:<secret>@<app>/api/delivery/receipt/brevo/), or
- *             "Authorization: Bearer <secret>" set as the webhook's token.
+ *             "Authorization: Bearer <secret>" set as the webhook's token, or
+ *             ?key=<secret> on the address (…/api/delivery/receipt/brevo/?key=<secret>).
  *             Email: delivered → delivered; hard_bounce, invalid_email, blocked
  *             → bounced; spam/complaint → complained; error → failed. Text:
  *             delivered → delivered; hardBounce/rejected/blacklisted → bounced.
@@ -56,8 +57,14 @@ export function postmarkAuthorised(headers: Headers, secret: string): boolean {
   return i >= 0 && same(decoded.slice(i + 1), secret);
 }
 
-/** Brevo: the shared secret as a Basic-auth password or a Bearer token. */
-export function brevoAuthorised(headers: Headers, secret: string): boolean {
+/**
+ * Brevo: the shared secret as a Basic-auth password, a Bearer token, or the
+ * webhook address's ?key= (Brevo's webhook screen takes only an address).
+ */
+export function brevoAuthorised(headers: Headers, secret: string, url?: string): boolean {
+  let key: string | null = null;
+  try { key = url ? new URL(url).searchParams.get('key') : null; } catch { /* not a URL */ }
+  if (key) return same(key, secret);
   const auth = headers.get('authorization') ?? '';
   const bearer = /^Bearer\s+(.+)$/i.exec(auth);
   if (bearer) return same(bearer[1]!.trim(), secret);
@@ -138,7 +145,7 @@ export async function handleReceipt(provider: string, req: ReceiptRequest, deps:
     if (!twilioVerified(req.headers, deps.secrets.twilioUrl || req.url, form, secret)) return { status: 401, json: { error: 'FORBIDDEN' } };
     parsed = parseTwilio(form);
   } else {
-    const ok = provider === 'brevo' ? brevoAuthorised(req.headers, secret)
+    const ok = provider === 'brevo' ? brevoAuthorised(req.headers, secret, req.url)
       : provider === 'postmark' ? postmarkAuthorised(req.headers, secret) : svixVerified(req.headers, req.body, secret, deps.now?.());
     if (!ok) return { status: 401, json: { error: 'FORBIDDEN' } };
     let j: Record<string, any>;

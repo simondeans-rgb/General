@@ -67,6 +67,11 @@ describe('Brevo delivery reports', () => {
     expect(brevoAuthorised(new Headers({ authorization: 'Bearer s3cret-value' }), 's3cret-value')).toBe(true);
     expect(brevoAuthorised(basic('wrong'), 's3cret-value')).toBe(false);
     expect(brevoAuthorised(new Headers(), 's3cret-value')).toBe(false);
+    const at = 'https://app.example.com/api/delivery/receipt/brevo/';
+    expect(brevoAuthorised(new Headers(), 's3cret-value', `${at}?key=s3cret-value&x-vercel-protection-bypass=b`)).toBe(true);
+    expect(brevoAuthorised(new Headers(), 's3cret-value', `${at}?key=wrong`)).toBe(false);
+    expect(brevoAuthorised(new Headers({ authorization: 'Bearer s3cret-value' }), 's3cret-value', `${at}?key=wrong`)).toBe(false);
+    expect(brevoAuthorised(new Headers(), 's3cret-value', at)).toBe(false);
   });
   it('read email and text events', () => {
     expect(parseBrevo({ event: 'delivered', 'message-id': '<a@b>' })).toEqual({ ref: '<a@b>', event: 'delivered' });

@@ -159,8 +159,11 @@ Brevo is EU-based and sends both email and texts, so one account covers both.
   a mobile is not sent and is listed under Delivery problems.
 - **Delivery reports:** Brevo does not sign its webhooks, so the webhook URL carries a secret. In Brevo →
   Transactional → Settings → Webhooks (and the SMS webhook), add
-  `https://swayvo:<BREVO_WEBHOOK_SECRET>@<app>/api/delivery/receipt/brevo/` (note the trailing slash), or the plain
-  URL with the secret as its Bearer token. Events used: delivered, hard bounce, invalid email, blocked, spam
+  `https://<app>/api/delivery/receipt/brevo/?key=<BREVO_WEBHOOK_SECRET>` (note the slash before `?`), or
+  `https://swayvo:<BREVO_WEBHOOK_SECRET>@<app>/api/delivery/receipt/brevo/`, or the plain URL with the secret as its
+  Bearer token. While the app is a protected Vercel preview, also add
+  `&x-vercel-protection-bypass=<bypass secret>` (Vercel → Settings → Deployment Protection → Protection Bypass for
+  Automation). Events used: delivered, hard bounce, invalid email, blocked, spam
   complaint, error; for texts delivered, hard bounce, rejected, blacklisted. Soft bounces are retried by Brevo and
   ignored here.
 - **Sign-in emails** (Supabase Auth) go through Brevo's SMTP relay: host `smtp-relay.brevo.com`, port `587`, user =
