@@ -27,6 +27,12 @@ import type { PoolLike } from './db-route';
 import type { StorageAdmin } from './storage-admin';
 import { deliverBatch, type Provider } from '../delivery/providers';
 
+/** The sending domain only (never the whole setting), so a scheduler run shows which sender is live. */
+export function fromDomain(v?: string): string | null {
+  const m = /@([^>\s]+)>?\s*$/.exec(v ?? '');
+  return m ? m[1]!.toLowerCase() : null;
+}
+
 export type Providers = { email: Provider; sms: Provider; push?: Provider };
 
 export type CronDeps = {
@@ -84,7 +90,7 @@ export async function handleCron(authorization: string | null, deps: CronDeps): 
         } catch (e) { deps.log?.('media sweep failed', e); }
       }
 
-      return { status: 200, json: { ok: true, tick, delivery: { ...delivery, email: providers.email.name, sms: providers.sms.name },
+      return { status: 200, json: { ok: true, tick, delivery: { ...delivery, email: providers.email.name, sms: providers.sms.name, from: fromDomain(process.env.DELIVERY_FROM) },
                                     media, ms: Date.now() - started } };
     });
   } catch (e) {
