@@ -85,3 +85,43 @@ describe('Brevo delivery reports', () => {
     expect((await handleReceipt('brevo', req, { pool, secrets: {} })).status).toBe(503);
   });
 });
+
+describe('who may be sent to', () => {
+  it('never a reserved test domain; with DELIVERY_ONLY_TO, only those listed', async () => {
+    const { blockedReason, onlyFromEnv } = await import('../src/lib/delivery/providers');
+    const e = (to: string) => ({ channel: 'email' as const, to_address: to });
+    expect(blockedReason(e('freya@northstardance.example'))).toMatch(/test address/);
+    expect(blockedReason(e('hannah@example.com'))).toMatch(/test address/);
+    expect(blockedReason(e('x@school.test'))).toMatch(/test address/);
+    expect(blockedReason(e('real@gmail.com'))).toBeNull();
+    const only = onlyFromEnv({ DELIVERY_ONLY_TO: 'simon@simondeans.com, @swayvo.simondeans.com, 07700 900111' });
+    expect(blockedReason(e('simon@simondeans.com'), only)).toBeNull();
+    expect(blockedReason(e('Simon@SimonDeans.com'), only)).toBeNull();
+    expect(blockedReason(e('hello@swayvo.simondeans.com'), only)).toBeNull();
+    expect(blockedReason(e('someone@gmail.com'), only)).toMatch(/test list/);
+    expect(blockedReason({ channel: 'sms', to_address: '+44 7700 900111' }, only)).toBeNull();
+    expect(blockedReason({ channel: 'sms', to_address: '07700 900222' }, only)).toMatch(/test list/);
+    expect(blockedReason({ channel: 'push', to_address: 'https://push.example/abc' }, only)).toBeNull();
+    expect(onlyFromEnv({})).toBeUndefined();
+  });
+  it('a blocked message is never handed to the provider, and is marked not sent', async () => {
+    const { deliverBatch } = await import('../src/lib/delivery/providers');
+    const sent: string[] = [];
+    const email = { name: 'brevo', send: async (m: any) => { sent.push(m.to_address); return { ok: true as const, ref: 'r' }; } };
+    const results: unknown[][] = [];
+    const q = async (sql: string, p?: unknown[]) => {
+      if (sql.includes('claim_outbound')) return [
+        { id: '1', channel: 'email', to_name: null, to_address: 'freya@northstardance.example', subject: 's', body: 'b' },
+        { id: '2', channel: 'email', to_name: null, to_address: 'simon@simondeans.com', subject: 's', body: 'b' },
+        { id: '3', channel: 'email', to_name: null, to_address: 'parent@gmail.com', subject: 's', body: 'b' },
+      ];
+      if (sql.includes('outbound_result')) results.push([sql.includes(', false,') ? 'failed' : 'sent', ...(p ?? [])]);
+      return [];
+    };
+    const r = await deliverBatch(q, { email, sms: email, only: ['simon@simondeans.com'], blockTestDomains: true });
+    expect(sent).toEqual(['simon@simondeans.com']);
+    expect(r).toMatchObject({ claimed: 3, sent: 1, failed: 2 });
+    expect(results.filter(x => x[0] === 'failed').map(x => x[1])).toEqual(['1', '3']);
+    expect(String(results.find(x => x[1] === '1')![2])).toMatch(/test address/);
+  });
+});

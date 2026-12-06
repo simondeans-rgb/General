@@ -37,7 +37,7 @@ export function buildSeedSql({ today = new Date() }: SeedOptions = {}): string {
   // ── Studio, locations, rooms ─────────────────────────────────────────────
   push(`insert into studio (id,name,slug,timezone,currency,brand_hue,contact_email,contact_phone,onboarding_step,onboarded_at) values
     ${row([STUDIO_ID, 'Northstar Dance Academy', 'northstar', 'Europe/London', 'GBP', 265,
-           'hello@northstardance.co.uk', '020 8555 0142', 10, new Date().toISOString()])};`);
+           'hello@northstardance.example', '020 8555 0142', 10, new Date().toISOString()])};`);
 
   const LOC = { greenwich: uid(NS.location, 1), blackheath: uid(NS.location, 2) };
   push(`insert into location (id,studio_id,name,address_line1,city,postcode) values
@@ -52,11 +52,11 @@ export function buildSeedSql({ today = new Date() }: SeedOptions = {}): string {
 
   // ── People behind the accounts ───────────────────────────────────────────
   const users: [string, string, string][] = [
-    [uid(NS.user, 1), 'freya.lindqvist@northstardance.co.uk', 'Freya Lindqvist'],
-    [uid(NS.user, 2), 'marcus.bell@northstardance.co.uk', 'Marcus Bell'],
-    [uid(NS.user, 3), 'priya.raman@northstardance.co.uk', 'Priya Raman'],
-    [uid(NS.user, 4), 'tomasz.wojcik@northstardance.co.uk', 'Tomasz Wójcik'],
-    [uid(NS.user, 5), 'nadia.okafor@northstardance.co.uk', 'Nadia Okafor'],
+    [uid(NS.user, 1), 'freya.lindqvist@northstardance.example', 'Freya Lindqvist'],
+    [uid(NS.user, 2), 'marcus.bell@northstardance.example', 'Marcus Bell'],
+    [uid(NS.user, 3), 'priya.raman@northstardance.example', 'Priya Raman'],
+    [uid(NS.user, 4), 'tomasz.wojcik@northstardance.example', 'Tomasz Wójcik'],
+    [uid(NS.user, 5), 'nadia.okafor@northstardance.example', 'Nadia Okafor'],
   ];
   const guardianUsers: [string, string, string][] = [
     [uid(NS.user, 11), 'hannah.wright@example.com', 'Hannah Wright'],

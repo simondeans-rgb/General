@@ -30,6 +30,8 @@ DELIVERY_FROM="Northstar Dance <hello@northstar.example>" npx tsx scripts/delive
 | `BREVO_WEBHOOK_SECRET` | the secret Brevo's delivery reports must carry (secret, 32+ characters) |
 | `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM` | Twilio account and sending number |
 | `DELIVERY_FROM` | the From line |
+| `DELIVERY_ONLY_TO` | staging: only these addresses, `@domain`s and phone numbers (comma-separated) are sent to; everything else is marked "not sent" |
+| `DELIVERY_ALLOW_TEST_DOMAINS` | `1` to allow mail to reserved test domains (`example.com`, `*.example`, `*.test`); off by default, so the demo school is never mailed |
 
 Without keys the worker only prints what it would send.
 

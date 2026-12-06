@@ -122,7 +122,7 @@ export function webPush(send: PushSend, keys: (endpoint: string) => Promise<{ p2
   } };
 }
 
-export function fromEnv(env: Record<string, string | undefined>, f: Fetch = fetch): { email: Provider; sms: Provider; push?: Provider } {
+export function fromEnv(env: Record<string, string | undefined>, f: Fetch = fetch): { email: Provider; sms: Provider; push?: Provider; only?: string[]; blockTestDomains?: boolean } {
   const from = env.DELIVERY_FROM ?? 'Swayvo <no-reply@swayvo.example>';
   const email = env.DELIVERY_EMAIL === 'brevo' && env.BREVO_API_KEY ? brevoEmail(env.BREVO_API_KEY, from, f)
     : env.DELIVERY_EMAIL === 'postmark' && env.POSTMARK_TOKEN ? postmark(env.POSTMARK_TOKEN, from, f)
@@ -131,7 +131,8 @@ export function fromEnv(env: Record<string, string | undefined>, f: Fetch = fetc
     ? brevoSms(env.BREVO_API_KEY, env.BREVO_SMS_SENDER, f)
     : env.DELIVERY_SMS === 'twilio' && env.TWILIO_SID && env.TWILIO_TOKEN && env.TWILIO_FROM
     ? twilio(env.TWILIO_SID, env.TWILIO_TOKEN, env.TWILIO_FROM, f) : logOnly();
-  return { email, sms };
+  // Real servers never mail reserved test domains (the demo school's); tests pass providers directly.
+  return { email, sms, only: onlyFromEnv(env), blockTestDomains: env.DELIVERY_ALLOW_TEST_DOMAINS !== '1' };
 }
 
 /**
@@ -146,15 +147,55 @@ export async function recordReceipt(q: (sql: string, p?: unknown[]) => Promise<a
   return r?.status ?? null;
 }
 
+/** Domains reserved for examples and tests (RFC 2606/6761): mail to them can never be wanted. */
+const RESERVED = /(^|\.)(example\.(com|net|org)|example|test|invalid|localhost)$/i;
+
+/**
+ * Why a message must not be sent, or null to send it.
+ *  - Never to a reserved test domain (the demo school's addresses are all such).
+ *  - When `only` is set (DELIVERY_ONLY_TO on a staging server: addresses, "@domain"s and
+ *    phone numbers, comma-separated), only to those. Push goes to the phone that asked
+ *    for it, so it is not filtered.
+ */
+export function blockedReason(m: Pick<Outbound, 'channel' | 'to_address'>, only?: string[], testDomains = true): string | null {
+  if (m.channel === 'push') return null;
+  const to = m.to_address.trim().toLowerCase();
+  if (testDomains && m.channel === 'email') {
+    const domain = to.split('@')[1] ?? '';
+    if (RESERVED.test(domain)) return 'Not sent: a test address';
+  }
+  if (only && only.length) {
+    const phone = m.channel === 'sms' ? internationalPhone(to) : null;
+    const ok = only.some(o => {
+      const x = o.trim().toLowerCase();
+      if (!x) return false;
+      if (m.channel === 'sms') return !!phone && internationalPhone(x) === phone;
+      return x.startsWith('@') ? to.endsWith(x) : to === x;
+    });
+    if (!ok) return 'Not sent: this server only sends to its test list (DELIVERY_ONLY_TO)';
+  }
+  return null;
+}
+
+/** DELIVERY_ONLY_TO as a list, or undefined when unset. */
+export function onlyFromEnv(env: Record<string, string | undefined>): string[] | undefined {
+  const v = env.DELIVERY_ONLY_TO?.split(',').map(x => x.trim()).filter(Boolean);
+  return v && v.length ? v : undefined;
+}
+
 /** One pass of the worker: claim, send, record. Pure apart from `q` and the providers. */
-export async function deliverBatch(q: (sql: string, p?: unknown[]) => Promise<any[]>, p: { email: Provider; sms: Provider; push?: Provider }, limit = 50) {
+export async function deliverBatch(q: (sql: string, p?: unknown[]) => Promise<any[]>, p: { email: Provider; sms: Provider; push?: Provider; only?: string[]; blockTestDomains?: boolean }, limit = 50) {
   const batch = await q(`select * from app.claim_outbound($1)`, [limit]);
   let sent = 0, failed = 0;
   for (const m of batch as Outbound[]) {
     let res: Sent;
     const via = m.channel === 'sms' ? p.sms : m.channel === 'push' ? (p.push ?? logOnly()) : p.email;
-    try { res = await via.send(m); }
-    catch (e) { res = { ok: false, error: String(e).slice(0, 200) }; }
+    const blocked = blockedReason(m, p.only, p.blockTestDomains === true);
+    if (blocked) res = { ok: false, error: blocked, permanent: true };
+    else {
+      try { res = await via.send(m); }
+      catch (e) { res = { ok: false, error: String(e).slice(0, 200) }; }
+    }
     if (res.ok) { sent++; await q(`select app.outbound_result($1, true, $2, null)`, [m.id, res.ref]); }
     else {
       failed++;
