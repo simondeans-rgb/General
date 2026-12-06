@@ -13,7 +13,7 @@
     .sw-head { color: #F4F5F8 !important; }
     .sw-text { color: #C9CCD6 !important; }
     .sw-meta { color: #A3A8B6 !important; }
-    .sw-mark { color: #9EA8FF !important; }
+    .sw-band { background: #2638F0 !important; }
     .sw-code { background: #0E1017 !important; color: #F4F5F8 !important; border-color: #3C4150 !important; }
     .sw-link { color: #9EA8FF !important; }
     .sw-rule { border-color: #3C4150 !important; }
@@ -25,10 +25,10 @@
 <table role="presentation" class="sw-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F4F5F8;">
 <tr><td align="center" style="padding:24px 16px;">
 <table role="presentation" class="sw-card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;background:#FFFFFF;border-radius:12px;">
-<tr><td style="padding:28px 28px 4px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-<p class="sw-mark" style="margin:0;font-size:20px;line-height:1;font-weight:800;letter-spacing:-0.01em;color:#2638F0;">Swayvo</p>
+<tr><td class="sw-band" bgcolor="#2638F0" style="padding:22px 28px;background:#2638F0;border-radius:12px 12px 0 0;">
+<img src="https://thvqiwqswnzutvponkzo.supabase.co/storage/v1/object/public/brand/swayvo-logo-email.png" width="160" height="30" alt="Swayvo" style="display:block;width:160px;height:30px;border:0;outline:none;text-decoration:none;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:22px;line-height:30px;font-weight:800;color:#FFFFFF;">
 </td></tr>
-<tr><td style="padding:20px 28px 8px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<tr><td style="padding:28px 28px 8px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
 <h1 class="sw-head" style="margin:0 0 16px;font-size:24px;line-height:1.2;font-weight:800;color:#121521;">{{ if .Data.studio_name }}Join {{ .Data.studio_name }} on Swayvo{{ else }}Join your dance school on Swayvo{{ end }}</h1>
 <p class="sw-text" style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#3C4150;">{{ if .Data.studio_name }}{{ .Data.studio_name }}{{ else }}Your dance school{{ end }} uses Swayvo for classes, registers, payments and messages, and has invited you to join.</p>
 <p class="sw-text" style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#3C4150;">Tap the button to see your invitation and accept it. If the button has run out by the time you use it, it still takes you to your invitation, and you sign in there with this email.</p>

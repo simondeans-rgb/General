@@ -25,6 +25,14 @@ import { fileURLToPath } from 'node:url';
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'supabase', 'email-templates');
 const C = { blue: '#2638F0', ink: '#121521', ink2: '#3C4150', ink3: '#5B6072', studio: '#F4F5F8', white: '#FFFFFF', line: '#DCDFE6' };
 const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`;
+/**
+ * The logo for the blue band at the top: public/brand/email/swayvo-logo-email.png (white on Count blue, 2x),
+ * served from a public place because mail apps fetch it without signing in. Staging: the project's public
+ * "brand" bucket (supabase/storage.sql). Production: build with EMAIL_LOGO_URL set to its own copy.
+ * Mail apps that block images show the alt text, "Swayvo", in white on the same blue.
+ */
+const LOGO = process.env.EMAIL_LOGO_URL
+  ?? 'https://thvqiwqswnzutvponkzo.supabase.co/storage/v1/object/public/brand/swayvo-logo-email.png';
 const link = type => `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&amp;type=${type}`;
 
 /** One email. `body` is paragraphs (HTML), `code` shows {{ .Token }} to type instead. */
@@ -45,7 +53,7 @@ function page({ title, preheader, heading, body, button, href, code, why }) {
     .sw-head { color: #F4F5F8 !important; }
     .sw-text { color: #C9CCD6 !important; }
     .sw-meta { color: #A3A8B6 !important; }
-    .sw-mark { color: #9EA8FF !important; }
+    .sw-band { background: #2638F0 !important; }
     .sw-code { background: #0E1017 !important; color: #F4F5F8 !important; border-color: #3C4150 !important; }
     .sw-link { color: #9EA8FF !important; }
     .sw-rule { border-color: #3C4150 !important; }
@@ -57,10 +65,10 @@ function page({ title, preheader, heading, body, button, href, code, why }) {
 <table role="presentation" class="sw-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.studio};">
 <tr><td align="center" style="padding:24px 16px;">
 <table role="presentation" class="sw-card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;background:${C.white};border-radius:12px;">
-<tr><td style="padding:28px 28px 4px;font-family:${FONT};">
-<p class="sw-mark" style="margin:0;font-size:20px;line-height:1;font-weight:800;letter-spacing:-0.01em;color:${C.blue};">Swayvo</p>
+<tr><td class="sw-band" bgcolor="${C.blue}" style="padding:22px 28px;background:${C.blue};border-radius:12px 12px 0 0;">
+<img src="${LOGO}" width="160" height="30" alt="Swayvo" style="display:block;width:160px;height:30px;border:0;outline:none;text-decoration:none;font-family:${FONT};font-size:22px;line-height:30px;font-weight:800;color:${C.white};">
 </td></tr>
-<tr><td style="padding:20px 28px 8px;font-family:${FONT};">
+<tr><td style="padding:28px 28px 8px;font-family:${FONT};">
 <h1 class="sw-head" style="margin:0 0 16px;font-size:24px;line-height:1.2;font-weight:800;color:${C.ink};">${heading}</h1>
 ${body.map(b => p(b)).join('\n')}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;">

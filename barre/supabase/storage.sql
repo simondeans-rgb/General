@@ -54,3 +54,16 @@ commit;
 --     → media | false | 52428800 | {video/mp4,…}
 --   select policyname, permissive, roles, cmd from pg_policies where schemaname = 'storage';
 --     → swayvo_media_deny and swayvo_media_bucket_deny, RESTRICTIVE, {anon,authenticated}, ALL
+
+-- ---------------------------------------------------------------------------
+-- The public "brand" bucket: the logo the sign-in emails show
+-- (scripts/build-email-templates.mjs). Public read, PNG only, 1 MB; nothing
+-- else goes in it, and nobody but the service role can write to it. Upload
+-- public/brand/email/swayvo-logo-email.png as swayvo-logo-email.png with the
+-- dashboard (Storage → brand → Upload) or the service role.
+--
+--   insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+--   values ('brand', 'brand', true, 1048576, array['image/png'])
+--   on conflict (id) do update set public = true, file_size_limit = 1048576, allowed_mime_types = array['image/png'];
+--
+-- Check: https://<ref>.supabase.co/storage/v1/object/public/brand/swayvo-logo-email.png answers 200.
