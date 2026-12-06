@@ -49,7 +49,8 @@ export function secretMatches(presented: string | null | undefined, secret: stri
 }
 
 export async function handleCron(authorization: string | null, deps: CronDeps): Promise<{ status: number; json: unknown }> {
-  if (!deps.secret || deps.secret.length < 32) return { status: 503, json: { error: 'NOT_READY: CRON_SECRET is not set on this server.' } };
+  if (!deps.secret) return { status: 503, json: { error: 'NOT_READY: CRON_SECRET is not set on this server.' } };
+  if (deps.secret.length < 32) return { status: 503, json: { error: `NOT_READY: CRON_SECRET on this server is too short (${deps.secret.length} characters; it needs at least 32).` } };
   if (!secretMatches(bearer(authorization), deps.secret)) return { status: 401, json: { error: 'FORBIDDEN' } };
 
   const started = Date.now();
