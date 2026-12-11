@@ -42,6 +42,7 @@ describe('reading Stripe events', () => {
       family_id: FAMILY23, studio_name: 'Northstar' }, { success: 'https://x/ok', cancel: 'https://x/no' });
     expect(p.line_items[0].price_data.unit_amount).toBe(9000);
     expect(p.metadata.invoice_id).toBe(INVOICE);
+    expect(p.adaptive_pricing).toEqual({ enabled: false });
     expect(() => checkoutSessionParams({ id: INVOICE, number: 'x', outstanding_minor: 0,
       family_id: FAMILY23, studio_name: 'N' }, { success: '', cancel: '' })).toThrow();
   });
