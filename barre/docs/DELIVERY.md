@@ -90,6 +90,16 @@ Vercel sends `Authorization: Bearer <CRON_SECRET>` itself. Running both is
 harmless (each message is claimed once) but pointless: pick one. It is not in
 `vercel.json` by default because a Hobby project refuses an every-minute cron.
 
+## How emails look
+
+Every email the app sends goes as plain text (the message itself) with an HTML version beside it
+(`src/lib/delivery/email-html.ts`): the school's name in white on the school's brand colour (Count blue when it has
+none, or when white on it would read below 4.5:1), the subject as the one heading, the words as written with links
+made tappable, and "Sent by <school> with Swayvo" beside the small Swayvo logo. The worker reads each school's name and
+colour with `app.outbound_branding` (0094, service role only). The logo comes from the Supabase project's public
+`brand` bucket (`supabase/storage.sql`); set `EMAIL_LOGO_URL` (not secret) to use another copy. Sign-in emails have
+their own templates (`supabase/email-templates/`).
+
 ## Delivery receipts
 
 `POST /api/delivery/receipt/<provider>/` (`lib/server/receipt-route.ts`)

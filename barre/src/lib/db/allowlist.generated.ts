@@ -61,6 +61,7 @@ export const ALLOWLIST: ReadonlyMap<string, string> = new Map<string, string>([
   ["14168685663ec567", "select * from app.integrity_check($1)"],
   ["14f2feb2495d58bb", "\nupdate resource set shows_children = $2, no_identifiable_children = $3 and $2,\n                    for_all_staff = $4, updated_at = now()\n where id = $1 returning id"],
   ["150e2be25ebbec91", "select * from app.my_event_readiness()"],
+  ["1521c756b9cf1d41", "select * from app.outbound_branding($1::uuid[])"],
   ["156b2752c6af5c65", "\nselect count(distinct family_id)::int as families, count(*)::int as invoices,\n       coalesce(sum(total_minor - paid_minor), 0)::bigint as overdue_minor, min(due_on) as oldest_due\n  from invoice\n where deleted_at is null and status in ('issued','part_paid') and due_on < current_date and total_minor > paid_minor"],
   ["158653005837bebd", "\nupdate enrolment set class_id = $2, updated_at = now(),\n       note = coalesce(nullif(btrim($3),''), note)\n where id = $1 and status = 'active'\nreturning id"],
   ["1609ec6e20e6fbef", "select * from app.opening_balance_summary()"],

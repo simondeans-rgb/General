@@ -154,6 +154,7 @@ What you do once (A5): import the repository in Vercel and set
 | `CRON_RUN_TICK` | `1` only if Vercel Cron replaces pg_cron (then the route runs `app.tick()` too); unset with pg_cron | no |
 | `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` | when Stripe is connected (B6): each endpoint's signing secret | **yes** |
 | `BREVO_WEBHOOK_SECRET` (or `POSTMARK_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`) | when that email provider is connected: the receipts webhook's password / signing secret (`docs/DELIVERY.md`) | **yes** |
+| `EMAIL_LOGO_URL` | optional: the Swayvo logo in the foot of the app's emails; default the staging project's public `brand` bucket (`docs/DELIVERY.md`, "How emails look"). Set it for production | no |
 | `NEXT_PUBLIC_OFFICE_IDLE_MINUTES` | optional: minutes without activity before owners, administrators and Swayvo staff are signed out; default 480 (8 hours), kept between 5 and 10080 | no |
 
 Never set `NEXT_PUBLIC_AUTH_TEST_HOOK` or `NEXT_PUBLIC_BASE_PATH` on Vercel (the first is for the local end-to-end

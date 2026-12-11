@@ -1,3 +1,5 @@
+import { renderEmail } from './email-html';
+
 /**
  * Email and text delivery (R-003). One small interface, three providers and a
  * log-only stand-in. Which one runs is configuration:
@@ -9,10 +11,15 @@
  * Keys live in the server's environment only — never in the browser build.
  */
 export type Outbound = { id: string; channel: 'email' | 'sms' | 'push'; to_name: string | null; to_address: string;
-  subject: string | null; body: string; studio_name?: string | null };
+  subject: string | null; body: string; studio_id?: string | null; studio_name?: string | null; brand_colour?: string | null };
 export type Sent = { ok: true; ref: string } | { ok: false; error: string; permanent?: boolean };
 export type Provider = { name: string; send(m: Outbound): Promise<Sent> };
 type Fetch = typeof fetch;
+
+const SUBJECT = 'A message from your dance school';
+/** The branded HTML version sent beside the text (email-html.ts). */
+export const htmlFor = (m: Outbound) => renderEmail({ subject: m.subject ?? SUBJECT, body: m.body, school: m.studio_name,
+  colour: m.brand_colour, ...(process.env.EMAIL_LOGO_URL ? { logoUrl: process.env.EMAIL_LOGO_URL } : {}) });
 
 const fail = async (r: Response): Promise<Sent> => ({ ok: false, error: `${r.status} ${(await r.text()).slice(0, 200)}`,
   permanent: r.status >= 400 && r.status < 500 && r.status !== 429 });
@@ -22,7 +29,7 @@ export function postmark(token: string, from: string, f: Fetch = fetch): Provide
     const r = await f('https://api.postmarkapp.com/email', { method: 'POST',
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Postmark-Server-Token': token },
       body: JSON.stringify({ From: from, To: m.to_name ? `${m.to_name} <${m.to_address}>` : m.to_address,
-        Subject: m.subject ?? 'A message from your dance school', TextBody: m.body, MessageStream: 'outbound' }) });
+        Subject: m.subject ?? SUBJECT, TextBody: m.body, HtmlBody: htmlFor(m), MessageStream: 'outbound' }) });
     if (!r.ok) return fail(r);
     return { ok: true, ref: (await r.json()).MessageID };
   } };
@@ -32,7 +39,7 @@ export function resend(key: string, from: string, f: Fetch = fetch): Provider {
   return { name: 'resend', async send(m) {
     const r = await f('https://api.resend.com/emails', { method: 'POST',
       headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [m.to_address], subject: m.subject ?? 'A message from your dance school', text: m.body }) });
+      body: JSON.stringify({ from, to: [m.to_address], subject: m.subject ?? SUBJECT, text: m.body, html: htmlFor(m) }) });
     if (!r.ok) return fail(r);
     return { ok: true, ref: (await r.json()).id };
   } };
@@ -65,7 +72,7 @@ export function brevoEmail(key: string, from: string, f: Fetch = fetch): Provide
     const r = await f('https://api.brevo.com/v3/smtp/email', { method: 'POST',
       headers: { 'accept': 'application/json', 'content-type': 'application/json', 'api-key': key },
       body: JSON.stringify({ sender: parseFrom(from), to: [{ email: m.to_address, ...(m.to_name ? { name: m.to_name } : {}) }],
-        subject: m.subject ?? 'A message from your dance school', textContent: m.body,
+        subject: m.subject ?? SUBJECT, textContent: m.body, htmlContent: htmlFor(m),
         headers: { 'X-Swayvo-Message': m.id } }) });
     if (!r.ok) return fail(r);
     return { ok: true, ref: String((await r.json()).messageId) };
@@ -186,6 +193,15 @@ export function onlyFromEnv(env: Record<string, string | undefined>): string[] |
 /** One pass of the worker: claim, send, record. Pure apart from `q` and the providers. */
 export async function deliverBatch(q: (sql: string, p?: unknown[]) => Promise<any[]>, p: { email: Provider; sms: Provider; push?: Provider; only?: string[]; blockTestDomains?: boolean }, limit = 50) {
   const batch = await q(`select * from app.claim_outbound($1)`, [limit]);
+  // Emails lead with their school's name and colour (email-html.ts).
+  const studios = [...new Set((batch as Outbound[]).filter(m => m.channel === 'email' && m.studio_id).map(m => m.studio_id!))];
+  if (studios.length) {
+    const brand = new Map((await q(`select * from app.outbound_branding($1::uuid[])`, [studios])).map((b: any) => [b.studio_id, b]));
+    for (const m of batch as Outbound[]) {
+      const b = m.studio_id ? brand.get(m.studio_id) : undefined;
+      if (b) { m.studio_name = b.name; m.brand_colour = b.brand_colour; }
+    }
+  }
   let sent = 0, failed = 0;
   for (const m of batch as Outbound[]) {
     let res: Sent;

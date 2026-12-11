@@ -75,6 +75,8 @@ safe to run twice. Use the direct connection or the session pooler for migration
 | 0090 | sign-in security: `app.auth_session_live` (service role only: is a sign-in still current, for "sign out everywhere"), `app.invitation_to_email` and two columns on `studio_invitation` (emailing invitations through Supabase Auth) |
 | 0091 | the scheduler: `app.schedule_jobs()` (pg_cron: `app.tick()` and `app.cron_deliver()` every minute), `app.cron_deliver()` (pg_net → `/api/cron/deliver/`, secret from Vault). Schedules nothing where pg_cron is not enabled — then run `supabase/scheduler.sql` |
 | 0092 | files in hosted mode: `file_upload` (pending uploads, service role only), `app.file_upload_begin` / `_finish` / `app.file_download` (the permission decisions), the deletion queue's worker functions. The bucket itself: `supabase/storage.sql` |
+| 0093 | the scheduler's tick runs as the service role (`app.schedule_jobs`) |
+| 0094 | `app.outbound_branding` (service role only): each school's name and colour for the branded emails |
 
 ## Files and the scheduler
 
