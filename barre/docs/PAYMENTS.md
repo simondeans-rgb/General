@@ -53,7 +53,10 @@
 ## Card payments with Stripe Connect (B6, hosted mode)
 
 No card data ever touches Swayvo. Each school has its own Stripe account
-(Connect, **Express**); parents pay on Stripe's hosted Checkout **on the
+(Connect, made with **Accounts v2** and the **full Stripe dashboard**: Stripe
+no longer lets new platforms create accounts with `POST /v1/accounts`, and an
+Express dashboard would make Swayvo pay every school's card fees and carry
+its losses); parents pay on Stripe's hosted Checkout **on the
 school's account** (a direct charge: the school is the seller, the payment is
 on its statement, Stripe's fee comes out of it, refunds and disputes are its
 own). Swayvo's share is `STRIPE_PLATFORM_FEE_BPS` (basis points, default 0,
@@ -63,15 +66,18 @@ in the live app.
 **The school (owner only): Studio › Money › Card payments.**
 `POST /api/stripe/connect/ { studio, action }` (`lib/server/payments-route.ts`):
 
-- `start` makes the Express account once (GB, GBP, MCC 7911, idempotency key
-  `connect-account:<studio>`), keeps it in `studio_stripe` (0096), and
+- `start` makes the account once (`POST /v2/core/accounts`, Stripe-Version
+  `2026-11-18.endive`: GB, GBP, merchant configuration with card payments,
+  fees and losses collected by Stripe; idempotency key
+  `connect-account-v2:<studio>`), keeps it in `studio_stripe` (0096), and
   answers a one-use link to Stripe's onboarding. Stripe sends the owner back
   to `/studio/?stripe=back#money` (or `stripe=again` if the link expired), and
   the page asks `refresh`.
 - `refresh` reads the account from Stripe and keeps `charges_enabled`,
   `payouts_enabled`, `details_submitted` and what is still due. The
   `account.updated` webhook keeps the same, whenever Stripe changes it.
-- `dashboard` is a login link to the school's Express dashboard (payouts,
+- `dashboard` is the school's own Stripe dashboard at dashboard.stripe.com,
+  signed in with the Stripe login made during sign-up (payouts,
   refunds, disputes).
 
 The database decides who may, as the signed-in person
@@ -90,7 +96,9 @@ for the payment for a minute.
 
 **Setting it up** (Stripe test mode first):
 
-1. Stripe → Connect → Express accounts, platform name Swayvo.
+1. Stripe → Connect, platform name Swayvo. Everything else (status, the
+   onboarding link, Checkout, webhooks) stays on the v1 API, which works with
+   v2 accounts.
 2. `STRIPE_SECRET_KEY` in Vercel (secret).
 3. Two webhook endpoints at `/api/stripe/webhook/` (add the Vercel bypass
    query parameter on a protected preview): one for **your account** and one

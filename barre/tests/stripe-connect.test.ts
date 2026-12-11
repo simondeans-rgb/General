@@ -27,9 +27,8 @@ let account: StripeAccount = { id: 'acct_test1', charges_enabled: false, payouts
   requirements: { currently_due: ['external_account'], past_due: ['external_account', 'tos_acceptance.date'] } };
 
 const fake: StripeApi = {
-  createExpressAccount: async (...args) => { calls.push({ name: 'account', args }); return account; },
+  createAccount: async (...args) => { calls.push({ name: 'account', args }); return account; },
   accountLink: async (...args) => { calls.push({ name: 'link', args }); return { url: 'https://connect.stripe.com/setup/x' }; },
-  loginLink: async (...args) => { calls.push({ name: 'login', args }); return { url: 'https://connect.stripe.com/express/x' }; },
   getAccount: async (...args) => { calls.push({ name: 'get', args }); return account; },
   createCheckoutSession: async (...args) => { calls.push({ name: 'checkout', args }); return { id: 'cs_1', url: 'https://checkout.stripe.com/c/x' }; },
 };
@@ -52,6 +51,20 @@ afterAll(async () => { await serverPool().end(); await closeDb(); });
 beforeEach(() => { resetRateLimits(); forgetAccounts(); forgetSessions(); calls.length = 0; });
 
 describe('Stripe form encoding', () => {
+  it('makes the school\'s account with Accounts v2: full dashboard, the school pays fees and carries losses', async () => {
+    let seen: { url: string; init: RequestInit } | null = null;
+    const api = makeStripeApi('sk_test_x', (async (url: string, init: RequestInit) => {
+      seen = { url, init }; return new Response(JSON.stringify({ id: 'acct_v2' }), { status: 200 });
+    }) as unknown as typeof fetch);
+    expect(await api.createAccount({ email: 'o@example.test', name: 'Northstar', studioId: 's1' }, 'k1')).toEqual({ id: 'acct_v2' });
+    expect(seen!.url).toBe('https://api.stripe.com/v2/core/accounts');
+    const body = JSON.parse(String(seen!.init.body));
+    expect(body).toMatchObject({ dashboard: 'full', contact_email: 'o@example.test', display_name: 'Northstar',
+      defaults: { currency: 'gbp', responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } },
+      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } }, metadata: { studio_id: 's1' } });
+    expect((seen!.init.headers as Record<string, string>)['idempotency-key']).toBe('k1');
+  });
+
   it('nests objects and arrays the way Stripe reads them', () => {
     const s = formEncode({ a: 1, b: { c: 'x', d: null }, e: [{ f: 2 }, 'g'] }).toString();
     expect(decodeURIComponent(s)).toBe('a=1&b[c]=x&e[0][f]=2&e[1]=g');
@@ -106,9 +119,9 @@ describe('connecting the school', () => {
     await asUser(USERS.guardianA, async q => expect((await q(B.MY_PAYMENT_INFO))[0].cards).toBe(true));
   });
 
-  it('the dashboard is a login link for the owner', async () => {
+  it('the dashboard is the school\'s own Stripe dashboard', async () => {
     const r = await handleConnect(await req('owner', { studio: STUDIO_ID, action: 'dashboard' }), deps);
-    expect((r.json as { url: string }).url).toMatch(/express/);
+    expect((r.json as { url: string }).url).toBe('https://dashboard.stripe.com/');
   });
 });
 
