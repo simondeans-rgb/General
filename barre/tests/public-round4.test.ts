@@ -4,7 +4,7 @@
  * school-branded install (F4), the wordmark (§7), the printed programme (F7),
  * email and notice templates (F15) and the onboarding count (F16).
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { asUser, closeDb, rebuild, USERS } from './helpers';
@@ -92,7 +92,15 @@ describe('/welcome says only what is true (U2)', () => {
     expect(page).toMatch(/href=\{DEMO_URL\}/);
 
     const vercel = JSON.parse(src('vercel.json'));
-    expect(vercel.rewrites).toContainEqual({ source: '/', has: [{ type: 'host', value: 'swayvo.co.uk' }], destination: '/welcome/' });
+    // The front-page rewrite must run before Next's own "/" page (beforeFiles); a vercel.json rewrite runs after it.
+    expect(vercel.rewrites).toBeUndefined();
+    const prev = process.env.NEXT_PUBLIC_DATA_MODE;
+    process.env.NEXT_PUBLIC_DATA_MODE = 'hosted';
+    vi.resetModules();
+    const cfg = (await import('../next.config')).default;
+    process.env.NEXT_PUBLIC_DATA_MODE = prev;
+    const rw = await (cfg.rewrites as () => Promise<{ beforeFiles: unknown[] }>)();
+    expect(rw.beforeFiles).toContainEqual({ source: '/', has: [{ type: 'host', value: 'swayvo.co.uk' }], destination: '/welcome/' });
     const [r] = vercel.redirects;
     expect(r.destination).toBe('https://app.swayvo.co.uk/:path');
     const re = new RegExp(`^/${r.source.slice('/:path'.length).replace(/^\(/, '(')}$`);
