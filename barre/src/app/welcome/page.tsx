@@ -4,7 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { Beats, Button, Notice } from '@/components/ui';
 import { SwayvoLogo } from '@/components/app/swayvo';
 import { SWAYVO } from '@/lib/swayvo-logo';
-import { CONTACT_EMAIL, DEMO_PLANS } from '@/lib/site';
+import { CONTACT_EMAIL, DEMO_PLANS, DEMO_URL, appHref } from '@/lib/site';
 import { cn } from '@/lib/cn';
 import { RegisterDemo, SchoolSamples, SwayvoOwnTheme } from './parts';
 import './welcome.css';
@@ -98,7 +98,7 @@ function Hero() {
       <header className={cn(WRAP, 'flex items-center justify-between gap-4 py-5 lg:py-7')}>
         <SwayvoLogo tone="white" className="h-7 lg:h-8" />
         <nav aria-label="Swayvo">
-          <Link href="/" className="rounded-[var(--radius-sm)] px-1 text-[0.9375rem] font-semibold underline-offset-4 hover:underline">Sign in</Link>
+          <Link href={appHref('/')} className="rounded-[var(--radius-sm)] px-1 text-[0.9375rem] font-semibold underline-offset-4 hover:underline">Sign in</Link>
         </nav>
       </header>
       <div className={cn(WRAP, 'grid items-center gap-x-16 gap-y-12 pb-16 pt-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pb-24 lg:pt-14')}>
@@ -117,13 +117,13 @@ function Hero() {
               className="inline-flex h-14 items-center gap-2 rounded-[var(--radius-md)] bg-peach px-6 text-[1.0625rem] font-semibold text-ink transition-transform active:translate-y-px">
               Book a demo <ArrowRight className="size-4" aria-hidden />
             </a>
-            <Link href="/" className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] text-[1.0625rem] font-semibold underline underline-offset-4">
+            <Link href={DEMO_URL} className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] text-[1.0625rem] font-semibold underline underline-offset-4">
               Try the demo <ArrowRight className="size-4" aria-hidden />
             </Link>
           </div>
           <p className="mt-6 text-[0.9375rem] text-white/90">
             Looking for classes?{' '}
-            <Link href="/join" className="rounded-[var(--radius-sm)] font-semibold underline underline-offset-4">Find your school</Link>
+            <Link href={appHref('/join/')} className="rounded-[var(--radius-sm)] font-semibold underline underline-offset-4">Find your school</Link>
           </p>
         </div>
         <figure className="min-w-0 justify-self-center lg:justify-self-end">
@@ -516,7 +516,7 @@ function Contact() {
             The demo runs in your browser with no sign-up. Choose a person at Northstar Dance Academy, our sample
             school, and see exactly what they would.
           </p>
-          <Link href="/" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] text-[1.0625rem] font-semibold underline underline-offset-4">
+          <Link href={DEMO_URL} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] text-[1.0625rem] font-semibold underline underline-offset-4">
             Try the demo <ArrowRight className="size-4" aria-hidden />
           </Link>
         </div>
@@ -535,7 +535,7 @@ function Footer() {
         </div>
         <div className="max-w-md space-y-2 text-[0.8125rem] text-ink-3 sm:text-right">
           <p>
-            Looking for classes? <Link href="/join" className="font-semibold text-accent-text underline underline-offset-2">Find your school</Link>
+            Looking for classes? <Link href={appHref('/join/')} className="font-semibold text-accent-text underline underline-offset-2">Find your school</Link>
           </p>
           <p>© 2026 Swayvo. Northstar Dance Academy and the people in it are sample data, made up for the demo.</p>
         </div>

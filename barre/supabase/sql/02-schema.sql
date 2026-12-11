@@ -1,4 +1,4 @@
--- Swayvo database, part 2 of 6: 0027_import.sql – 0044_office_fixes.sql
+-- Swayvo database, part 2 of 7: 0027_import.sql – 0044_office_fixes.sql
 -- Run the parts in order. Each runs as one transaction: if anything fails, nothing in this part is kept.
 
 begin;

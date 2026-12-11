@@ -1,4 +1,19 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["lhr1"]
+  "regions": ["lhr1"],
+  "redirects": [
+    {
+      "source": "/:path((?!_next/|welcome/?$|api/)[^.]+)",
+      "has": [{ "type": "host", "value": "swayvo.co.uk" }],
+      "destination": "https://app.swayvo.co.uk/:path",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "swayvo.co.uk" }],
+      "destination": "/welcome/"
+    }
+  ]
 }

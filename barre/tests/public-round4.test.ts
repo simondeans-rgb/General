@@ -83,6 +83,23 @@ describe('/welcome says only what is true (U2)', () => {
       /swayvo\.example/, /Only the school’s safeguarding lead can read/]) expect(page, bad.source).not.toMatch(bad);
   });
 
+  it('sends sign-in and families to the app host, and the demo to the demo build, on swayvo.co.uk', async () => {
+    const { siteUrl } = await import('../src/lib/site');
+    expect(siteUrl('https://app.swayvo.co.uk/')).toBe('https://app.swayvo.co.uk');
+    expect(siteUrl('https://simondeans-rgb.github.io/General/studio/')).toBe('https://simondeans-rgb.github.io/General/studio');
+    for (const bad of [undefined, '', 'http://app.swayvo.co.uk', 'javascript:alert(1)', 'app.swayvo.co.uk']) expect(siteUrl(bad)).toBe('');
+    expect(page).toMatch(/href=\{appHref\('\/'\)\}[^>]*>Sign in/);
+    expect(page).toMatch(/href=\{DEMO_URL\}/);
+
+    const vercel = JSON.parse(src('vercel.json'));
+    expect(vercel.rewrites).toContainEqual({ source: '/', has: [{ type: 'host', value: 'swayvo.co.uk' }], destination: '/welcome/' });
+    const [r] = vercel.redirects;
+    expect(r.destination).toBe('https://app.swayvo.co.uk/:path');
+    const re = new RegExp(`^/${r.source.slice('/:path'.length).replace(/^\(/, '(')}$`);
+    for (const p of ['/join/', '/signin/', '/family/payments/', '/account/']) expect(p, p).toMatch(re);
+    for (const p of ['/', '/welcome/', '/_next/static/x.js', '/api/stripe/webhook/', '/brand/store/og.png', '/icon.svg']) expect(p, p).not.toMatch(re);
+  });
+
   it('shows no medical notes in the sample register', () => {
     for (const bad of [/eczema/i, /Allergy/i, /latex/i, /Emollient/i]) expect(src('src/app/welcome/parts.tsx'), bad.source).not.toMatch(bad);
   });
@@ -90,7 +107,7 @@ describe('/welcome says only what is true (U2)', () => {
   it('adds Try the demo, a way in for families, the no-signal register and the owner reading the log', () => {
     expect(page).toMatch(/Try the demo/);
     expect(page).toMatch(/Looking for classes\?/);
-    expect(page).toMatch(/href="\/join"/);
+    expect(page).toMatch(/href=\{appHref\('\/join\/'\)\}/);
     expect(page).toMatch(/no signal/);
     expect(page).toMatch(/safeguarding lead and its owner can read the log/);
     expect(page).toMatch(/Demo pricing/);

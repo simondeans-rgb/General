@@ -1,4 +1,4 @@
--- Swayvo database, part 1 of 6: 0001_foundation.sql – 0026_self_service.sql
+-- Swayvo database, part 1 of 7: 0001_foundation.sql – 0026_self_service.sql
 -- Run the parts in order. Each runs as one transaction: if anything fails, nothing in this part is kept.
 
 begin;

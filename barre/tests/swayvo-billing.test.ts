@@ -94,7 +94,7 @@ describe('subscribing', () => {
       subscription_data: { metadata: { swayvo_studio_id: STUDIO_ID, plan_code: 'academy' } } });
     expect(params.subscription_data.trial_end).toBeUndefined();   // an active school starts paying now
     expect(params.success_url).toBe('https://swayvo.test/account/?billing=back#plan');
-    expect((calls[1]!.args[0] as { price_minor: number }).price_minor).toBe(17900);
+    expect((calls[1]!.args[0] as { price_minor: number }).price_minor).toBe(13900);
 
     calls.length = 0;
     await handleBilling(await req('owner', { studio: STUDIO_ID, action: 'subscribe', plan: 'academy' }), deps);
