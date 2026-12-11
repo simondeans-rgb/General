@@ -66,7 +66,7 @@ in the live app.
 - `start` makes the Express account once (GB, GBP, MCC 7911, idempotency key
   `connect-account:<studio>`), keeps it in `studio_stripe` (0096), and
   answers a one-use link to Stripe's onboarding. Stripe sends the owner back
-  to `/studio/?tab=money&stripe=back` (or `=again` if the link expired), and
+  to `/studio/?stripe=back#money` (or `stripe=again` if the link expired), and
   the page asks `refresh`.
 - `refresh` reads the account from Stripe and keeps `charges_enabled`,
   `payouts_enabled`, `details_submitted` and what is still due. The

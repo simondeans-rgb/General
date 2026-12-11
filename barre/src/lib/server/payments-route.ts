@@ -74,7 +74,7 @@ export async function handleConnect(req: PaymentsRequest, deps: PaymentsDeps): P
     const [s] = await asCaller(deps.pool, who, studio, 'read', q => q(`select * from app.stripe_connect_state($1)`, [studio]));
     if (!s) return fail(404, 'NOT_FOUND: that school is not here.');
     let account = s.account_id as string | null;
-    const back = `${req.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/studio/?tab=money&stripe=`;
+    const back = (to: string) => `${req.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/studio/?stripe=${to}#money`;
 
     if (action === 'start') {
       if (!account) {
@@ -84,7 +84,7 @@ export async function handleConnect(req: PaymentsRequest, deps: PaymentsDeps): P
         const [kept] = await withService(deps.pool, q => q(`select account_id from studio_stripe where studio_id = $1`, [studio]));
         account = (kept?.account_id as string) ?? a.id;
       }
-      const link = await stripe.accountLink(account, { refresh: `${back}again`, return: `${back}back` });
+      const link = await stripe.accountLink(account, { refresh: back('again'), return: back('back') });
       return { status: 200, json: { url: link.url } };
     }
     if (!account) return fail(409, 'NOT_STARTED: card payments have not been set up for this school yet.');
