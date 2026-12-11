@@ -1,4 +1,4 @@
--- Swayvo database, part 3 of 6: 0045_billing_fixes.sql – 0051_integration.sql
+-- Swayvo database, part 3 of 7: 0045_billing_fixes.sql – 0051_integration.sql
 -- Run the parts in order. Each runs as one transaction: if anything fails, nothing in this part is kept.
 
 begin;

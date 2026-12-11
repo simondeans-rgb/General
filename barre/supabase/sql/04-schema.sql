@@ -1,4 +1,4 @@
--- Swayvo database, part 4 of 6: 0052_money_fixes.sql – 0061_office_round4.sql
+-- Swayvo database, part 4 of 7: 0052_money_fixes.sql – 0061_office_round4.sql
 -- Run the parts in order. Each runs as one transaction: if anything fails, nothing in this part is kept.
 
 begin;

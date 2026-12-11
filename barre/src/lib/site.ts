@@ -21,7 +21,7 @@ export function validEmail(v: string | null | undefined): string | null {
  */
 export const DEMO_PLANS: { code: string; name: string; price_minor: number; max_students: number | null;
   max_locations: number | null; max_staff: number | null }[] = [
-  { code: 'starter', name: 'Starter', price_minor: 4900,  max_students: 100,  max_locations: 1,    max_staff: 5 },
-  { code: 'studio',  name: 'Studio',  price_minor: 9900,  max_students: 300,  max_locations: 3,    max_staff: 20 },
-  { code: 'academy', name: 'Academy', price_minor: 17900, max_students: null, max_locations: null, max_staff: null },
+  { code: 'starter', name: 'Starter', price_minor: 3900,  max_students: 100,  max_locations: 1,    max_staff: 5 },
+  { code: 'studio',  name: 'Studio',  price_minor: 7900,  max_students: 300,  max_locations: 3,    max_staff: 20 },
+  { code: 'academy', name: 'Academy', price_minor: 13900, max_students: null, max_locations: null, max_staff: null },
 ];

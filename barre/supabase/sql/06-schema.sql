@@ -1,4 +1,4 @@
--- Swayvo database, part 6 of 6: 0075_backup_integrity.sql – 0092_hosted_files.sql
+-- Swayvo database, part 6 of 7: 0075_backup_integrity.sql – 0096_stripe_connect.sql
 -- Run the parts in order. Each runs as one transaction: if anything fails, nothing in this part is kept.
 
 begin;
@@ -4004,6 +4004,78 @@ begin
   return query select v;
 end $$;
 
+-- ── 0090_hosted_sign_in_security.sql ──────────────────────────────────────
+-- ============================================================================
+-- 0090 · Hosted sign-in: signing out everywhere, and invitations by email
+-- ----------------------------------------------------------------------------
+--   app.auth_session_live()     is this Supabase sign-in still current? server only
+--   app.invitation_to_email()   who an invitation goes to, for the server to
+--                               ask Supabase Auth to email it; counts sends
+--
+-- Hosted mode only in practice. In the demo (and the test database) there is
+-- no auth.sessions table, so every sign-in counts as current.
+-- ============================================================================
+
+-- ── Signing out everywhere takes effect at once ───────────────────────────
+-- A Supabase access token stays valid until it expires (an hour), even after
+-- "sign out everywhere" has ended its session. The server asks this before
+-- trusting a token: the session it names must still exist and not have run
+-- out. Runs as its owner (Supabase's `postgres`, who can read auth.sessions).
+create or replace function app.auth_session_live(p_session uuid)
+  returns boolean
+  language plpgsql stable security definer set search_path = public, app, pg_temp as $$
+declare live boolean;
+begin
+  if p_session is null then return true; end if;   -- a token with no session id (not one Supabase issues)
+  if to_regclass('auth.sessions') is null then return true; end if;
+  execute 'select exists (select 1 from auth.sessions s where s.id = $1 and (s.not_after is null or s.not_after > now()))'
+    into live using p_session;
+  return live;
+end $$;
+
+revoke all on function app.auth_session_live(uuid) from public, anon, authenticated;
+grant execute on function app.auth_session_live(uuid) to service_role;
+
+-- ── An invitation, emailed by Supabase Auth ───────────────────────────────
+-- The office (or whoever made the invitation) asks the server to email it.
+-- The server calls this as that person: it says who the invitation is for,
+-- only to someone allowed to see it, only while it can still be used, and
+-- not too often (a person cannot be flooded with emails from a school).
+alter table studio_invitation add column if not exists emailed_at timestamptz;
+alter table studio_invitation add column if not exists times_emailed integer not null default 0;
+
+create or replace function app.invitation_to_email(p_token text)
+  returns table (email text, studio_name text, role app_role)
+  language plpgsql security definer set search_path = public, app, pg_temp as $$
+#variable_conflict use_column
+declare inv studio_invitation;
+begin
+  if auth.uid() is null then
+    raise exception 'FORBIDDEN: sign in to send an invitation' using errcode = 'insufficient_privilege';
+  end if;
+  select * into inv from studio_invitation where token_hash = app.hash_token(coalesce(p_token, '')) for update;
+  if inv.id is null
+     or not (app.is_admin(inv.studio_id) or app.is_platform_admin() or inv.invited_by = auth.uid()) then
+    raise exception 'INVALID: this invitation link is not valid' using errcode = 'check_violation';
+  end if;
+  if inv.accepted_at is not null or inv.revoked_at is not null or inv.expires_at <= now() then
+    raise exception 'INVALID: this invitation can no longer be used — make a new one' using errcode = 'check_violation';
+  end if;
+  if inv.emailed_at is not null and inv.emailed_at > now() - interval '1 minute' then
+    raise exception 'SLOW_DOWN: this invitation was emailed a moment ago. Wait a minute before sending it again.'
+      using errcode = 'check_violation';
+  end if;
+  if inv.times_emailed >= 5 then
+    raise exception 'SLOW_DOWN: this invitation has been emailed five times. Copy the link and send it yourself, or make a new one.'
+      using errcode = 'check_violation';
+  end if;
+  update studio_invitation set emailed_at = now(), times_emailed = times_emailed + 1 where id = inv.id;
+  return query select inv.email, s.name, inv.role from studio s where s.id = inv.studio_id;
+end $$;
+
+revoke all on function app.invitation_to_email(text) from public, anon;
+grant execute on function app.invitation_to_email(text) to authenticated, service_role;
+
 -- ── 0091_scheduler.sql ────────────────────────────────────────────────────
 -- ============================================================================
 -- 0091 · The scheduler in the database: pg_cron and pg_net (hosted only)
@@ -4386,6 +4458,293 @@ $$;
 
 revoke all on function app.claim_media_deletions(int), app.media_deleted(uuid[]) from public, anon, authenticated;
 grant execute on function app.claim_media_deletions(int), app.media_deleted(uuid[]) to service_role;
+
+-- ── 0093_scheduler_tick_role.sql ──────────────────────────────────────────
+-- ============================================================================
+-- 0093 · The scheduled tick runs as the trusted server role
+-- ----------------------------------------------------------------------------
+-- pg_cron runs a job as the role that scheduled it (the project's `postgres`).
+-- app.tick() calls app.run_automations(), which refuses anyone who is neither
+-- the office nor `service_role` — so on the first real project every tick
+-- failed with "only the office runs automations". The job now switches to
+-- `service_role` for the tick, exactly as the tests and scripts/deliver.mts
+-- call it, then switches back. Re-scheduling replaces the job by name.
+-- ============================================================================
+
+create or replace function app.schedule_jobs() returns text
+  language plpgsql set search_path = public, app, pg_temp as $$
+declare j record;
+begin
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                  where n.nspname = 'cron' and p.proname = 'schedule')
+     or to_regclass('cron.job') is null then
+    return 'pg_cron is not enabled here: nothing scheduled';
+  end if;
+  for j in select * from (values
+      ('swayvo-tick',         '* * * * *',  'set role service_role; select app.tick(); reset role;'),
+      ('swayvo-deliver',      '* * * * *',  'select app.cron_deliver()'),
+      ('swayvo-cron-cleanup', '17 3 * * *', 'delete from cron.job_run_details where end_time < now() - interval ''7 days''')
+    ) as t(name, schedule, command)
+  loop
+    execute 'select cron.unschedule(jobid) from cron.job where jobname = $1' using j.name;
+    execute 'select cron.schedule($1, $2, $3)' using j.name, j.schedule, j.command;
+  end loop;
+  return 'scheduled: swayvo-tick, swayvo-deliver, swayvo-cron-cleanup';
+end $$;
+revoke all on function app.schedule_jobs() from public, anon, authenticated, service_role;
+
+-- Where pg_cron is enabled, replace the job now; elsewhere this says so and stops.
+select app.schedule_jobs();
+
+-- ── 0094_outbound_branding.sql ────────────────────────────────────────────
+-- ============================================================================
+-- 0094: what a branded email needs to know about its school
+-- ----------------------------------------------------------------------------
+-- The delivery worker (lib/delivery/providers.ts, deliverBatch) sends each
+-- email with an HTML version that leads with the school's name on its own
+-- colour (lib/delivery/email-html.ts). This gives the worker, as the service
+-- role only, the name and brand colour of the schools in a batch: nothing
+-- else about them.
+-- ============================================================================
+
+create or replace function app.outbound_branding(p_studios uuid[])
+  returns table (studio_id uuid, name text, brand_colour text)
+  language sql stable security definer set search_path = public, app, pg_temp as $$
+  select s.id, s.name, s.brand_colour from studio s where s.id = any(p_studios);
+$$;
+revoke all on function app.outbound_branding(uuid[]) from public;
+grant execute on function app.outbound_branding(uuid[]) to service_role;
+
+-- ── 0095_invoice_seen.sql ─────────────────────────────────────────────────
+-- ============================================================================
+-- 0095: has the family seen the invoice?
+-- ----------------------------------------------------------------------------
+-- The office can see, for each invoice, whether each parent it is addressed to
+-- has looked at it in Swayvo, and whether the email about it arrived:
+--
+--   invoice_view       a parent's first and last look at an invoice in Swayvo
+--                      (Payments shows unpaid invoices line by line; an older
+--                      one counts when it is opened). Written only by
+--                      app.mark_invoices_seen, for the parent's own invoices;
+--                      the office reads it, nobody edits it.
+--   notification.invoice_id
+--                      which invoice an "invoice issued" message was about, so
+--                      its email (outbound_message.notification_id) and that
+--                      email's delivery receipt can be shown on the invoice.
+--   app.invoice_seen_summary(invoice)
+--                      for the office: one row per parent the invoice is for,
+--                      with when it was emailed, whether it was delivered or
+--                      bounced, and when they first and last looked.
+--
+-- No tracking pixels: email "opens" are guesses (Apple Mail opens every
+-- message itself) and need consent under UK rules. Seeing it in Swayvo is
+-- certain, and is what the school needs to know.
+-- ============================================================================
+
+create table invoice_view (
+  invoice_id    uuid not null references invoice(id) on delete cascade,
+  user_id       uuid not null references user_account(id) on delete cascade,
+  studio_id     uuid not null references studio(id) on delete cascade,
+  first_seen_at timestamptz not null default now(),
+  last_seen_at  timestamptz not null default now(),
+  times         int not null default 1,
+  primary key (invoice_id, user_id)
+);
+create index invoice_view_studio on invoice_view (studio_id);
+alter table invoice_view enable row level security;
+alter table invoice_view force row level security;
+create policy invoice_view_office on invoice_view for select using (app.is_admin(studio_id));
+grant select on invoice_view to authenticated;
+grant all on invoice_view to service_role;
+
+alter table notification add column invoice_id uuid references invoice(id) on delete set null;
+create index notification_invoice on notification (invoice_id) where invoice_id is not null;
+
+-- A parent has looked at these invoices. Only their own, issued ones count;
+-- one look per half hour adds to the count, so reloading the page is one look.
+create or replace function app.mark_invoices_seen(p_ids uuid[]) returns int
+  language plpgsql security definer set search_path = public, app, pg_temp as $$
+declare n int;
+begin
+  if auth.uid() is null then return 0; end if;
+  insert into invoice_view as v (invoice_id, user_id, studio_id)
+  select i.id, auth.uid(), i.studio_id from invoice i
+   where i.id = any(p_ids) and i.deleted_at is null and i.status not in ('draft', 'void')
+     and i.family_id in (select app.guardian_family_ids())
+     and i.id not in (select app.payer_hidden_invoice_ids())
+  on conflict (invoice_id, user_id) do update
+    set last_seen_at = now(),
+        times = v.times + case when v.last_seen_at < now() - interval '30 minutes' then 1 else 0 end;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function app.mark_invoices_seen(uuid[]) from public, anon;
+grant execute on function app.mark_invoices_seen(uuid[]) to authenticated;
+
+-- Tag the "invoice issued" messages with their invoice (latest definition: 0052).
+create or replace function app.notify_invoice_payer(p_invoice uuid, p_kind text, p_title text, p_body text, p_href text)
+  returns void
+  language plpgsql security definer set search_path = public, app, pg_temp as $$
+declare i invoice; g record;
+begin
+  select * into i from invoice where id = p_invoice;
+  if i.id is null then return; end if;
+  if i.billed_guardian_id is null then
+    perform app.notify_family(i.family_id, p_kind, p_title, p_body, p_href);
+  else
+    for g in select gd.studio_id, gd.user_id from guardian gd left join guardian_access a on a.guardian_id = gd.id
+              where gd.id = i.billed_guardian_id and gd.user_id is not null and gd.deleted_at is null
+                and a.may_contact is not false loop
+      perform app.notify_user(g.studio_id, g.user_id, p_kind, p_title, p_body, p_href);
+    end loop;
+  end if;
+  update notification set invoice_id = p_invoice
+   where studio_id = i.studio_id and kind = p_kind and title = p_title and created_at = now() and invoice_id is null;
+end $$;
+revoke all on function app.notify_invoice_payer(uuid, text, text, text, text) from public, authenticated, anon;
+
+-- For the office: who the invoice is for, whether the email about it arrived,
+-- and whether they have looked at it.
+create or replace function app.invoice_seen_summary(p_invoice uuid)
+  returns table (guardian_id uuid, name text, on_swayvo boolean, emailed_at timestamptz, email_status text,
+                 email_problem text, first_seen_at timestamptz, last_seen_at timestamptz, times int)
+  language sql stable security definer set search_path = public, app, pg_temp as $$
+  select g.id, g.full_name, g.user_id is not null,
+         o.created_at, o.status, o.error,
+         v.first_seen_at, v.last_seen_at, v.times
+    from invoice i
+    join guardian g on g.family_id = i.family_id and g.deleted_at is null
+                   and (case when i.billed_guardian_id is null then g.receives_billing else g.id = i.billed_guardian_id end)
+    left join lateral (
+      select om.created_at, om.status, om.error from outbound_message om
+        join notification n on n.id = om.notification_id
+       where n.invoice_id = i.id and n.user_id = g.user_id and om.channel = 'email'
+       order by om.created_at desc limit 1) o on true
+    left join invoice_view v on v.invoice_id = i.id and v.user_id = g.user_id
+   where i.id = p_invoice and app.is_admin(i.studio_id)
+   order by g.is_primary desc nulls last, g.full_name;
+$$;
+revoke all on function app.invoice_seen_summary(uuid) from public, anon;
+grant execute on function app.invoice_seen_summary(uuid) to authenticated;
+
+select app.speed_up_policies();
+
+-- ── 0096_stripe_connect.sql ───────────────────────────────────────────────
+-- ============================================================================
+-- 0096: parents pay schools by card (Stripe Connect, Express accounts)
+-- ----------------------------------------------------------------------------
+-- Each school that takes cards has its own Stripe account; Swayvo's platform
+-- account creates it, sends the owner to Stripe's own onboarding, and makes
+-- each Checkout payment ON the school's account (a "direct charge": the
+-- school is the seller, its name is on the parent's statement, Stripe's fee
+-- comes from its money). Card details never reach Swayvo.
+--
+--   studio_stripe            the school's Stripe account and what Stripe says
+--                            it may do (cards, payouts). The office reads it;
+--                            only the service role writes it, from Stripe's
+--                            own answers (the server routes and the webhook).
+--   app.stripe_connect_state the owner's starting point (server route, as the
+--                            owner): the school, the owner's email, its
+--                            account if it has one. Owner only.
+--   app.stripe_connect_saved / app.stripe_account_updated
+--                            service role: the new account; what Stripe says
+--                            about it (account.updated events).
+--   app.invoice_checkout     a parent paying (server route, as the parent):
+--                            their own invoice, what is still owed, and the
+--                            school's account. The amount comes from here,
+--                            never from the browser.
+--   app.cards_enabled        may families of this school pay by card?
+-- ============================================================================
+
+create table studio_stripe (
+  studio_id          uuid primary key references studio(id) on delete cascade,
+  account_id         text not null unique check (account_id ~ '^acct_[A-Za-z0-9]+$'),
+  charges_enabled    boolean not null default false,
+  payouts_enabled    boolean not null default false,
+  details_submitted  boolean not null default false,
+  requirements_due   text[] not null default '{}',
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+alter table studio_stripe enable row level security;
+alter table studio_stripe force row level security;
+create policy studio_stripe_office on studio_stripe for select using (app.is_admin(studio_id));
+grant select on studio_stripe to authenticated;
+grant all on studio_stripe to service_role;
+
+create or replace function app.stripe_connect_state(p_studio uuid)
+  returns table (studio_id uuid, studio_name text, owner_email text, account_id text)
+  language plpgsql stable security definer set search_path = public, app, pg_temp as $$
+begin
+  if p_studio is null or not app.has_role(p_studio, 'owner') then
+    raise exception 'FORBIDDEN: only the studio owner can set up card payments' using errcode = 'insufficient_privilege';
+  end if;
+  return query
+    select s.id, s.name, u.email, ss.account_id
+      from studio s
+      left join studio_stripe ss on ss.studio_id = s.id
+      left join user_account u on u.id = auth.uid()
+     where s.id = p_studio and s.deleted_at is null;
+end $$;
+revoke all on function app.stripe_connect_state(uuid) from public, anon;
+grant execute on function app.stripe_connect_state(uuid) to authenticated;
+
+create or replace function app.stripe_connect_saved(p_studio uuid, p_account text) returns void
+  language sql security definer set search_path = public, app, pg_temp as $$
+  insert into studio_stripe (studio_id, account_id) values (p_studio, p_account)
+  on conflict (studio_id) do nothing;
+$$;
+revoke all on function app.stripe_connect_saved(uuid, text) from public, anon, authenticated;
+grant execute on function app.stripe_connect_saved(uuid, text) to service_role;
+
+create or replace function app.stripe_account_updated(p_account text, p_charges boolean, p_payouts boolean,
+  p_details boolean, p_due text[]) returns boolean
+  language plpgsql security definer set search_path = public, app, pg_temp as $$
+begin
+  update studio_stripe set charges_enabled = p_charges, payouts_enabled = p_payouts, details_submitted = p_details,
+         requirements_due = coalesce(p_due, '{}'), updated_at = now()
+   where account_id = p_account;
+  return found;
+end $$;
+revoke all on function app.stripe_account_updated(text, boolean, boolean, boolean, text[]) from public, anon, authenticated;
+grant execute on function app.stripe_account_updated(text, boolean, boolean, boolean, text[]) to service_role;
+
+create or replace function app.cards_enabled(p_studio uuid) returns boolean
+  language sql stable security definer set search_path = public, app, pg_temp as $$
+  select coalesce((select charges_enabled from studio_stripe where studio_id = p_studio
+                    and p_studio in (select app.studio_ids())), false);
+$$;
+revoke all on function app.cards_enabled(uuid) from public, anon;
+grant execute on function app.cards_enabled(uuid) to authenticated;
+
+create or replace function app.invoice_checkout(p_invoice uuid)
+  returns table (invoice_id uuid, number text, outstanding_minor bigint, family_id uuid, studio_id uuid,
+                 studio_name text, account_id text)
+  language plpgsql stable security definer set search_path = public, app, pg_temp as $$
+declare i invoice; acct text; sname text;
+begin
+  select * into i from invoice v
+   where v.id = p_invoice and v.deleted_at is null
+     and v.family_id in (select app.guardian_family_ids())
+     and v.id not in (select app.payer_hidden_invoice_ids());
+  if i.id is null then
+    raise exception 'NOT_FOUND: that invoice is not one of yours' using errcode = 'no_data_found';
+  end if;
+  if i.status not in ('issued', 'part_paid') or i.total_minor - i.paid_minor <= 0 then
+    raise exception 'NOTHING_OWED: there is nothing left to pay on %', i.number using errcode = 'check_violation';
+  end if;
+  select ss.account_id, s.name into acct, sname from studio s
+    left join studio_stripe ss on ss.studio_id = s.id and ss.charges_enabled
+   where s.id = i.studio_id;
+  if acct is null then
+    raise exception 'NOT_READY: % does not take card payments yet', sname using errcode = 'feature_not_supported';
+  end if;
+  return query select i.id, i.number, (i.total_minor - i.paid_minor)::bigint, i.family_id, i.studio_id, sname, acct;
+end $$;
+revoke all on function app.invoice_checkout(uuid) from public, anon;
+grant execute on function app.invoice_checkout(uuid) to authenticated;
+
+select app.speed_up_policies();
 
 
 commit;

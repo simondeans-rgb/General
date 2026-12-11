@@ -1,4 +1,4 @@
--- Swayvo database, part 5 of 6: 0062_owner_round4.sql – 0074_payment_exceptions.sql
+-- Swayvo database, part 5 of 7: 0062_owner_round4.sql – 0074_payment_exceptions.sql
 -- Run the parts in order. Each runs as one transaction: if anything fails, nothing in this part is kept.
 
 begin;
