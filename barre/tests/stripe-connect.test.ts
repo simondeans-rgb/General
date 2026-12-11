@@ -31,6 +31,10 @@ const fake: StripeApi = {
   accountLink: async (...args) => { calls.push({ name: 'link', args }); return { url: 'https://connect.stripe.com/setup/x' }; },
   getAccount: async (...args) => { calls.push({ name: 'get', args }); return account; },
   createCheckoutSession: async (...args) => { calls.push({ name: 'checkout', args }); return { id: 'cs_1', url: 'https://checkout.stripe.com/c/x' }; },
+  createCustomer: async () => { throw new Error('not used'); },
+  planPrice: async () => { throw new Error('not used'); },
+  portalSession: async () => { throw new Error('not used'); },
+  getSubscription: async () => { throw new Error('not used'); },
 };
 let deps: PaymentsDeps;
 const tok = (authId: string) => signRs(keys.privateKey, keys.kid, { sub: authId, email: 'parent@example.test' });

@@ -21,7 +21,19 @@ export type StripeApi = {
   createAccount(a: { email?: string | null; name: string; studioId: string }, idem: string): Promise<{ id: string }>;
   accountLink(account: string, urls: { refresh: string; return: string }): Promise<{ url: string }>;
   getAccount(account: string): Promise<StripeAccount>;
-  createCheckoutSession(params: Record<string, unknown>, account: string, idem: string): Promise<{ id: string; url: string }>;
+  /** On a school's account (direct charge), or on Swayvo's own when account is null (subscriptions). */
+  createCheckoutSession(params: Record<string, unknown>, account: string | null, idem: string): Promise<{ id: string; url: string }>;
+  // Schools paying Swayvo (B7), on Swayvo's own account.
+  createCustomer(c: { email?: string | null; name: string; studioId: string }, idem: string): Promise<{ id: string }>;
+  /** The monthly GBP price for a plan, made once (product swayvo_plan_<code>, lookup key by code and amount). */
+  planPrice(plan: { code: string; name: string; price_minor: number }): Promise<{ id: string }>;
+  portalSession(customer: string, returnUrl: string): Promise<{ url: string }>;
+  getSubscription(id: string): Promise<StripeSubscription>;
+};
+export type StripeSubscription = {
+  id: string; status: string; customer: string; cancel_at_period_end?: boolean;
+  current_period_end?: number | null; trial_end?: number | null; metadata?: Record<string, string>;
+  items?: { data?: { price?: { metadata?: Record<string, string> } }[] };
 };
 
 /** Stripe's form encoding: nested objects as a[b][c]=…, arrays as a[0][b]=…. */
@@ -80,7 +92,28 @@ export function makeStripeApi(secretKey: string, f: typeof fetch = fetch): Strip
     accountLink: (account, urls) => call('POST', 'account_links',
       { account, type: 'account_onboarding', refresh_url: urls.refresh, return_url: urls.return }),
     getAccount: account => call('GET', `accounts/${encodeURIComponent(account)}`),
-    createCheckoutSession: (params, account, idem) => call('POST', 'checkout/sessions', params, { idem, account }),
+    createCheckoutSession: (params, account, idem) => call('POST', 'checkout/sessions', params, { idem, ...(account ? { account } : {}) }),
+    createCustomer: ({ email, name, studioId }, idem) => call('POST', 'customers', {
+      name, ...(email ? { email } : {}), metadata: { swayvo_studio_id: studioId },
+    }, { idem }),
+    planPrice: async plan => {
+      const lookup = `swayvo_${plan.code}_${plan.price_minor}_gbp_month`;
+      const found = await call<{ data: { id: string }[] }>('GET', `prices?active=true&lookup_keys[]=${encodeURIComponent(lookup)}`);
+      if (found.data[0]) return { id: found.data[0].id };
+      const product = `swayvo_plan_${plan.code}`;
+      try { await call('GET', `products/${product}`); }
+      catch (e) {
+        if (!(e instanceof StripeError) || e.status !== 404) throw e;
+        await call('POST', 'products', { id: product, name: `Swayvo ${plan.name}`, metadata: { plan_code: plan.code } },
+          { idem: `product:${product}` });
+      }
+      return call('POST', 'prices', {
+        product, currency: 'gbp', unit_amount: plan.price_minor, recurring: { interval: 'month' },
+        lookup_key: lookup, metadata: { plan_code: plan.code }, tax_behavior: 'inclusive',
+      }, { idem: `price:${lookup}` });
+    },
+    getSubscription: id => call('GET', `subscriptions/${encodeURIComponent(id)}`),
+    portalSession: (customer, returnUrl) => call('POST', 'billing_portal/sessions', { customer, return_url: returnUrl }),
   };
 }
 

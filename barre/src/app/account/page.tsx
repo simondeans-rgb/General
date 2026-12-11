@@ -23,6 +23,8 @@ import { inviteLink } from '@/lib/repos/platform';
 import { money, dateShort, relativeDay, time, dayDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { pickerLabels } from '@/lib/office-words';
+import { BillingStatus, SubscribeButton, useBilling } from '@/components/app/swayvo-billing';
+import { cardsPossible } from '@/lib/payments/card-client';
 
 const ROLE: Record<string, { label: string; plural: string; tone: Tone; does: string }> = {
   owner:    { label: 'Owner', plural: 'Owners', tone: 'accent', does: 'Everything, including the account, billing and who has access' },
@@ -87,6 +89,9 @@ const capText = (n: number | null, what: string) => (n == null ? `any number of 
 function PlanCard({ acct, canChange }: { acct?: A.AccountRow; canChange: boolean }) {
   const plans = useRows<PlanRow>(['plans-on-offer'], PLANS);
   const [moving, setMoving] = React.useState<PlanRow | null>(null);
+  // Hosted mode: the owner pays Swayvo by card (B7). The demo keeps moving plans by hand.
+  const byCard = cardsPossible() && canChange;
+  const { billing, live } = useBilling(acct?.id, byCard);
   if (!acct) return <Card><Skeleton className="h-24" /></Card>;
   const rows: [string, number, number | null][] = [
     ['Students', acct.students, acct.max_students],
@@ -107,6 +112,7 @@ function PlanCard({ acct, canChange }: { acct?: A.AccountRow; canChange: boolean
         {acct.status_reason && (acct.status === 'suspended' || acct.status === 'cancelled' || acct.status === 'past_due') && (
           <p className="border-l-2 border-caution py-1 pl-3 text-[0.9062rem]"><strong className="font-semibold text-caution">{STATUS[acct.status]}.</strong> {acct.status_reason}</p>
         )}
+        {byCard && billing && <BillingStatus studioId={acct.id} b={billing} trialEndsOn={acct.trial_ends_on} />}
         <dl className="grid grid-cols-3 gap-4">
           {rows.map(([label, used, cap]) => {
             const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 0;
@@ -145,7 +151,10 @@ function PlanCard({ acct, canChange }: { acct?: A.AccountRow; canChange: boolean
                     </span>
                   </span>
                   <span className="stat-number text-[1.125rem]">{money(p.price_minor)}<span className="font-sans text-[0.8125rem] font-normal text-ink-3"> a month</span></span>
-                  {canChange && !current && (fits(p)
+                  {byCard ? (!live && (fits(p)
+                    ? <SubscribeButton studioId={acct.id} plan={p.code} name={p.name} trialling={acct.status === 'trialling'} />
+                    : <span className="text-[0.8125rem] text-ink-3">Too small for your school now</span>))
+                  : canChange && !current && (fits(p)
                     ? <Button size="sm" onClick={() => setMoving(p)}>Move to {p.name}</Button>
                     : <span className="text-[0.8125rem] text-ink-3">Too small for your school now</span>)}
                 </li>
@@ -153,9 +162,12 @@ function PlanCard({ acct, canChange }: { acct?: A.AccountRow; canChange: boolean
             })}
           </ul>
           <p className="pt-2 text-[0.8125rem] text-ink-3">
-            {canChange
-              ? 'Card payment for plans is not connected yet: Swayvo sends the school an invoice for the new price.'
-              : 'Only an owner can change the plan.'}
+            {!canChange ? 'Only an owner can change the plan.'
+              : !byCard ? 'Card payment for plans is not connected yet: Swayvo sends the school an invoice for the new price.'
+              : live ? 'To change plan, use Manage billing: the next payment follows the new price, adjusted for the days left.'
+              : acct.status === 'trialling' && acct.trial_ends_on
+                ? `Add a card now and nothing is taken until your free trial ends on ${dateShort(acct.trial_ends_on)}. Cancel any time.`
+                : 'You pay monthly by card on Stripe’s secure page; Swayvo never sees the card. Cancel any time.'}
           </p>
         </section>
       )}

@@ -16,9 +16,36 @@
  */
 import { withService } from './caller';
 import type { PoolLike } from './db-route';
+import type { StripeSubscription } from './stripe-api';
 import { RECORD_EVENT_SQL, eventRecordParams, verifyStripeSignature } from '../payments/stripe';
 
-export type StripeDeps = { pool: PoolLike; secrets: (string | undefined)[]; log?: (msg: string, err?: unknown) => void; now?: () => number };
+export type StripeDeps = { pool: PoolLike; secrets: (string | undefined)[]; log?: (msg: string, err?: unknown) => void; now?: () => number;
+  /** Reads a subscription's current state (Swayvo's own account), for schools paying Swayvo. */
+  subscription?: (id: string) => Promise<StripeSubscription>;
+};
+
+/** The subscription a Swayvo billing event is about, or null when the event is not one. */
+export function billingSubscriptionId(event: { type: string; data?: unknown }): string | null {
+  const o = ((event.data as { object?: Record<string, any> })?.object ?? {}) as Record<string, any>;
+  const id = (v: unknown) => (typeof v === 'string' ? v : (v as { id?: string } | null)?.id) ?? null;
+  if (event.type.startsWith('customer.subscription.')) return id(o.id);
+  if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed')
+    return id(o.subscription ?? o.parent?.subscription_details?.subscription);
+  if (event.type === 'checkout.session.completed' && o.mode === 'subscription') return id(o.subscription);
+  return null;
+}
+
+/** Keeps the school's plan and status in step with its subscription as Stripe has it now. */
+export async function syncSubscription(sub: StripeSubscription, eventType: string, pool: PoolLike): Promise<string> {
+  const ts = (n?: number | null) => (n ? new Date(n * 1000).toISOString() : null);
+  const studio = sub.metadata?.swayvo_studio_id;
+  const plan = sub.items?.data?.[0]?.price?.metadata?.plan_code ?? sub.metadata?.plan_code ?? null;
+  const [r] = await withService(pool, q => q(
+    `select app.billing_subscription_event($1, $2, $3, $4, $5, $6, $7, $8, $9) as result`,
+    [eventType, studio && /^[0-9a-f-]{36}$/i.test(studio) ? studio : null, sub.customer, sub.id, sub.status, plan,
+     ts(sub.current_period_end), !!sub.cancel_at_period_end, ts(sub.trial_end)]));
+  return String(r?.result ?? '');
+}
 
 export async function handleStripeWebhook(body: string, signature: string | null, deps: StripeDeps): Promise<{ status: number; json: unknown }> {
   const secrets = deps.secrets.filter((s): s is string => !!s);
@@ -35,6 +62,13 @@ export async function handleStripeWebhook(body: string, signature: string | null
   if (typeof event?.id !== 'string' || typeof event.type !== 'string' || !event.data) return { status: 400, json: { error: 'not an event' } };
 
   try {
+    // Schools paying Swayvo: read the subscription as it is now (events can arrive out of order).
+    const subId = billingSubscriptionId(event as { type: string; data?: unknown });
+    if (subId) {
+      if (!deps.subscription) return { status: 503, json: { error: 'NOT_READY: STRIPE_SECRET_KEY is not set on this server.' } };
+      const outcome = await syncSubscription(await deps.subscription(subId), event.type as string, deps.pool);
+      return { status: 200, json: { received: true, billing: outcome } };
+    }
     // A school's Stripe account changed (onboarding finished, or Stripe needs more from it): keep what it may do.
     if (event.type === 'account.updated') {
       const a = (event.data as { object?: Record<string, any> }).object ?? {};

@@ -77,6 +77,47 @@ Suspended and cancelled schools are **read-only**: everyone can still sign in
 and look, the owner can export, nothing can change. This is enforced by
 Postgres — their memberships only exist inside read-only transactions.
 
+## Schools paying Swayvo (B7, hosted mode)
+
+Each school pays monthly by card through **Stripe Billing on Swayvo's own
+Stripe account**. Card details stay with Stripe.
+
+- **Account › Plan** (owner): each paid plan that fits the school has
+  **Pay for <plan> by card**, or **Add card for <plan>** during a free trial.
+  That opens Stripe Checkout for a monthly subscription
+  (`POST /api/billing/`, `lib/server/billing-route.ts`). A trial ending more
+  than two days away is kept: the card is saved and the first payment is
+  taken when the trial ends.
+- Once subscribed, **Manage billing** opens Stripe's Customer Portal: the
+  card, invoices and receipts, a change of plan (the next payment follows the
+  new price, prorated) and cancellation (at the end of the month paid for).
+  The owner's own **Move to** is refused while a subscription runs, so the
+  plan and the bill never disagree.
+- Stripe's `customer.subscription.*`, `invoice.paid`,
+  `invoice.payment_failed` and subscription `checkout.session.completed`
+  events reach `/api/stripe/webhook/`, which **reads the subscription from
+  Stripe as it is now** (events can arrive out of order) and calls
+  `app.billing_subscription_event` (0097): the plan follows the
+  subscription's price, and the status follows its state:
+
+  | Stripe | School |
+  |---|---|
+  | trialing | trialling, trial end from Stripe |
+  | active | active; reinstated if billing had suspended it |
+  | past_due, unpaid | past_due: fully usable, the owner sees what to do |
+  | canceled, incomplete_expired | past_due: the subscription has ended |
+
+- **Grace period:** past due for 14 days → suspended (read-only, nothing
+  deleted) by `app.billing_grace()` in the scheduled tick; the first
+  successful payment reinstates it. A suspension or cancellation made by
+  Swayvo staff in the console is never undone by Stripe.
+- Prices: one Stripe product per plan (`swayvo_plan_<code>`) and a monthly
+  GBP price with the lookup key `swayvo_<code>_<pence>_gbp_month`, made on
+  first use. Changing a plan's price in the console makes a new Stripe price
+  for new subscriptions; existing subscribers keep theirs until moved.
+- Not included: VAT (Stripe Tax is off) and Swayvo's own emails about failed
+  payments (turn on Stripe's customer emails in Stripe → Settings → Billing).
+
 ## Invitations
 
 Single-use links valid for 14 days. The database stores a SHA-256 hash, not
@@ -88,10 +129,6 @@ student's login stays off until a parent approves it.
 
 ## What is not built yet
 
-- **Taking payment from schools.** Plans drive limits and the revenue
-  figure; charging schools (Stripe Billing subscriptions) is next. When it
-  arrives, a failed subscription payment moves a school to `past_due` and,
-  after a grace period, `suspended` — the statuses already exist.
 - **Sending invitation emails.** Links are copied by hand today.
 - **Self-serve sign-up.** Chosen against for now: Swayvo creates schools.
 - **Automatic trial expiry.** Trials show their end date; moving an expired
