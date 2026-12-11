@@ -78,7 +78,7 @@ describe('connecting the school', () => {
     expect(r.status).toBe(200);
     expect((r.json as { url: string }).url).toMatch(/^https:\/\/connect\.stripe\.com/);
     expect(calls.map(c => c.name)).toEqual(['account', 'link']);
-    expect((calls[1].args[1] as { return: string }).return).toBe('https://swayvo.test/studio/?tab=money&stripe=back');
+    expect((calls[1]!.args[1] as { return: string }).return).toBe('https://swayvo.test/studio/?tab=money&stripe=back');
 
     calls.length = 0;
     await handleConnect(await req('owner', { studio: STUDIO_ID, action: 'start' }), deps);
