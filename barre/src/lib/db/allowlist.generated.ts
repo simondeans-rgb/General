@@ -17,6 +17,7 @@ export const ALLOWLIST: ReadonlyMap<string, string> = new Map<string, string>([
   ["04d521193279c8fe", "select * from app.aged_debt((select id from studio where app.is_admin(id) order by name limit 1))"],
   ["05488336d9a668a0", "select app.mark_rehearsal($1, $2, $3::attendance_status)"],
   ["059217f16f2227ff", "\ninsert into costume_order (item_id, student_id, status) values ($1, $2, $3)\non conflict (item_id, student_id) do update set status = excluded.status, updated_at = now() returning item_id"],
+  ["05bad91f34fa164c", "select subscription_status, plan_code, current_period_end, cancel_at_period_end, past_due_since, suspended_for_billing\n  from studio_billing where studio_id = $1"],
   ["05ea47c1baa61094", "\nselect e.id, e.session_id, e.student_id, s.first_name || ' ' || s.last_name as student, e.grade, e.fee_minor, e.status, e.result, e.mark,\n       x.board, x.title as exam_title, x.exam_on, e.confirmed_at, e.sits_at, e.certificate_received, e.invoice_id, x.venue from exam_entry e join exam_session x on x.id = e.session_id join student s on s.id = e.student_id\n where e.status <> 'withdrawn' order by x.exam_on desc"],
   ["05f89295d9333f89", "\nselect lv.id, lv.name, lv.sort_order,\n       (select count(*)::int from class c where c.level_id = lv.id and c.deleted_at is null) as classes\n  from level lv where lv.deleted_at is null order by lv.sort_order, lv.name"],
   ["05f95b198a125899", "select category, in_app, email from notification_preference where user_id = auth.uid()"],

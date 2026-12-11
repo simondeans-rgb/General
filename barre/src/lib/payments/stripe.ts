@@ -120,6 +120,8 @@ export function checkoutSessionParams(inv: {
   if (!(inv.outstanding_minor > 0)) throw new Error('Nothing is outstanding on this invoice');
   return {
     mode: 'payment',
+    // Charge in pounds, as invoiced: no Stripe currency conversion (and its fee) for parents abroad.
+    adaptive_pricing: { enabled: false },
     success_url: urls.success,
     cancel_url: urls.cancel,
     line_items: [{

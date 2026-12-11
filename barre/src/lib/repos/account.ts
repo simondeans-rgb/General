@@ -89,3 +89,9 @@ export const INTEGRITY_CHECK = `select * from app.integrity_check($1)`;
  *  reminders and scheduled jobs flood it. */
 export const PEOPLE_HISTORY = `select * from app.audit_history($1::uuid, $2, $3, $4::date, $5::date, 1000) h
  where $7::boolean or h.actor_id is not null limit $6`;
+
+/** The school's card subscription to Swayvo (0097), for its owner. */
+export type BillingRow = { subscription_status: string | null; plan_code: string | null; current_period_end: string | null;
+  cancel_at_period_end: boolean; past_due_since: string | null; suspended_for_billing: boolean };
+export const BILLING = `select subscription_status, plan_code, current_period_end, cancel_at_period_end, past_due_since, suspended_for_billing
+  from studio_billing where studio_id = $1`;

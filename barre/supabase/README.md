@@ -79,6 +79,7 @@ safe to run twice. Use the direct connection or the session pooler for migration
 | 0094 | `app.outbound_branding` (service role only): each school's name and colour for the branded emails |
 | 0095 | has the family seen the invoice: `invoice_view` (office reads, written only by `app.mark_invoices_seen`), `notification.invoice_id`, `app.invoice_seen_summary` (who it is for, email delivery, when they looked) |
 | 0096 | Stripe Connect: `studio_stripe` (each school's Express account and what Stripe says it may do; office reads), `app.stripe_connect_state` (owner), `app.stripe_connect_saved` / `app.stripe_account_updated` (service only), `app.cards_enabled`, `app.invoice_checkout` (the parent's own invoice: amount owed and the school's account) |
+| 0097 | schools pay Swayvo by card (Stripe Billing): `studio_billing` (owner and Swayvo read), `app.billing_state` / `app.billing_plan_choice` (owner), `app.billing_customer_saved`, `app.billing_subscription_event`, `app.billing_grace` (service only), `app.tick` with the 14-day grace period, `app.change_plan` refused while a card subscription runs |
 
 ## Files and the scheduler
 

@@ -8,7 +8,7 @@ import { useRow } from '@/lib/query';
 import { useSession } from '@/lib/auth/session';
 import { Button, Skeleton, StatusLine } from '@/components/ui';
 import * as B from '@/lib/repos/billing';
-import { cardsPossible, connectStripe, refreshStripe } from '@/lib/payments/card-client';
+import { cardsPossible, connectStripe, refreshStripe, STRIPE_DASHBOARD } from '@/lib/payments/card-client';
 
 const STUDIO = `select id from studio where deleted_at is null limit 1`;
 
@@ -23,7 +23,7 @@ export function CardPaymentsSettings() {
   const state = useRow<B.StripeState>(['stripe-state', sid], B.STRIPE_STATE, [sid], { enabled: !!sid && cardsPossible() });
   const owner = useSession().session?.role === 'owner';
   const qc = useQueryClient();
-  const [busy, setBusy] = React.useState<'start' | 'dashboard' | null>(null);
+  const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   // Back from Stripe's sign-up: ask Stripe where things stand now.
@@ -36,11 +36,9 @@ export function CardPaymentsSettings() {
     refreshStripe(sid).catch(() => {}).finally(() => qc.invalidateQueries({ queryKey: ['stripe-state'] }));
   }, [sid, owner, qc]);
 
-  const go = (action: 'start' | 'dashboard') => {
-    setBusy(action); setError(null);
-    connectStripe(sid, action)
-      .then(() => { if (action === 'dashboard') setBusy(null); })
-      .catch(e => { setBusy(null); setError((e as Error).message.replace(/^[A-Z_]+:\s*/, '')); });
+  const go = () => {
+    setBusy(true); setError(null);
+    connectStripe(sid).catch(e => { setBusy(false); setError((e as Error).message.replace(/^[A-Z_]+:\s*/, '')); });
   };
 
   const s = state.data;
@@ -56,7 +54,8 @@ export function CardPaymentsSettings() {
           {!s && (
             <p className="text-[0.875rem] text-ink-2">
               Not set up. You open a Stripe account in your school’s name (about 10 minutes: business details and the bank account
-              for payouts). Stripe takes its card fee from each payment; Swayvo takes nothing.
+              for payouts). Stripe takes its card fee from each payment; Swayvo takes nothing. Refunds and disputes are
+              handled in your own Stripe dashboard.
             </p>
           )}
           {s && !s.charges_enabled && (
@@ -73,12 +72,12 @@ export function CardPaymentsSettings() {
           {owner ? (
             <div className="flex flex-wrap gap-2">
               {(!s || !s.charges_enabled || !s.payouts_enabled || s.requirements_due.length > 0) && (
-                <Button variant="primary" loading={busy === 'start'} onClick={() => go('start')}>
+                <Button variant="primary" loading={busy} onClick={go}>
                   <CreditCard className="size-4" aria-hidden /> {s ? 'Finish setting up' : 'Take card payments'}
                 </Button>
               )}
               {s?.details_submitted && (
-                <Button loading={busy === 'dashboard'} onClick={() => go('dashboard')}>
+                <Button onClick={() => window.open(STRIPE_DASHBOARD, '_blank', 'noopener')}>
                   <ExternalLink className="size-4" aria-hidden /> Open Stripe dashboard
                 </Button>
               )}

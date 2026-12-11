@@ -4,7 +4,8 @@
  *   POST /api/stripe/connect/  { studio, action: 'start' | 'dashboard' | 'refresh' }   the owner
  *     start      the school's Stripe account (made once), then a one-use link to
  *                Stripe's onboarding → { url }
- *     dashboard  the school's Express dashboard: payouts, refunds, disputes → { url }
+ *     dashboard  the school's own Stripe dashboard (payouts, refunds, disputes),
+ *                signed in with the login it made during sign-up → { url }
  *     refresh    asks Stripe what the account may do now and keeps it
  *                (the webhook does the same; this is for coming back from
  *                onboarding before it arrives) → { charges, payouts, details, due }
@@ -78,8 +79,8 @@ export async function handleConnect(req: PaymentsRequest, deps: PaymentsDeps): P
 
     if (action === 'start') {
       if (!account) {
-        const a = await stripe.createExpressAccount({ email: s.owner_email as string | null, name: s.studio_name as string, studioId: studio },
-          `connect-account:${studio}`);
+        const a = await stripe.createAccount({ email: s.owner_email as string | null, name: s.studio_name as string, studioId: studio },
+          `connect-account-v2:${studio}`);
         await withService(deps.pool, q => q(`select app.stripe_connect_saved($1, $2)`, [studio, a.id]));
         const [kept] = await withService(deps.pool, q => q(`select account_id from studio_stripe where studio_id = $1`, [studio]));
         account = (kept?.account_id as string) ?? a.id;
@@ -89,8 +90,7 @@ export async function handleConnect(req: PaymentsRequest, deps: PaymentsDeps): P
     }
     if (!account) return fail(409, 'NOT_STARTED: card payments have not been set up for this school yet.');
     if (action === 'dashboard') {
-      const link = await stripe.loginLink(account);
-      return { status: 200, json: { url: link.url } };
+      return { status: 200, json: { url: 'https://dashboard.stripe.com/' } };
     }
     const a = await stripe.getAccount(account);
     const due = accountDue(a);

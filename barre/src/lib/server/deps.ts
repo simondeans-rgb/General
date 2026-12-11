@@ -88,9 +88,13 @@ export const receiptDeps = (): ReceiptDeps => ({
              twilio: process.env.TWILIO_TOKEN, twilioUrl: process.env.TWILIO_STATUS_CALLBACK_URL },
 });
 
-export const stripeDeps = (): StripeDeps => ({
-  pool: serverPool(), log, secrets: [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET],
-});
+export const stripeDeps = (): StripeDeps => {
+  const key = process.env.STRIPE_SECRET_KEY;
+  return {
+    pool: serverPool(), log, secrets: [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET],
+    ...(key ? { subscription: (id: string) => makeStripeApi(key).getSubscription(id) } : {}),
+  };
+};
 export const inviteDeps = (): InviteDeps => {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   return {
