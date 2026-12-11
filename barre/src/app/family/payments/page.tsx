@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ChevronDown, Copy, Download } from 'lucide-react';
+import { ChevronDown, Copy, CreditCard, Download } from 'lucide-react';
 import { downloadCsv } from '@/lib/csv';
 import { useDueReminders, useMarkSeen } from '@/components/app/family-money';
 import { useFamilyVoice } from '@/components/app/adult-self';
@@ -11,7 +11,8 @@ import { Shell } from '@/components/app/shell';
 import { useRows, useRow } from '@/lib/query';
 import * as B from '@/lib/repos/billing';
 import { cn } from '@/lib/cn';
-import { Button, EmptyState, Skeleton, ErrorState, ViewTabs, Word } from '@/components/ui';
+import { Button, EmptyState, Skeleton, ErrorState, StatusLine, ViewTabs, Word } from '@/components/ui';
+import { cardsPossible, payInvoiceByCard } from '@/lib/payments/card-client';
 import * as F from '@/lib/repos/family';
 import { money, dateShort, toDateInput } from '@/lib/format';
 import { SectionHead, dueWord } from '../_parts/ui';
@@ -41,11 +42,30 @@ export default function ParentPayments() {
   const due = unpaid[0]?.due_on;
   // Unpaid invoices are shown line by line below, so the school can see they have been seen.
   useMarkSeen(unpaid.map(i => i.id));
+  const cards = cardsPossible() && !!info.data?.cards;
+  // Back from Stripe's payment page: Stripe tells the studio within a minute or so.
+  const [paidJust, setPaidJust] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const u = new URL(window.location.href);
+    const n = u.searchParams.get('paid');
+    if (!n) return;
+    setPaidJust(n);
+    u.searchParams.delete('paid');
+    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
+    const t = setInterval(() => { balance.refetch(); invoices.refetch(); }, 5000);
+    const stop = setTimeout(() => clearInterval(t), 60_000);
+    return () => { clearInterval(t); clearTimeout(stop); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <Shell title={voice.solo ? 'Your payments' : 'Payments'} allow={['guardian']}>
       <div className="mx-auto grid max-w-[1080px] gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <div className="min-w-0 space-y-10">
+          {paidJust && (
+            <StatusLine title={`Thank you: your card payment for ${paidJust} went through`}
+              detail="It shows here as paid as soon as the studio’s payment provider confirms it, usually within a minute." />
+          )}
           {/* The amount: the one number on this screen worth making big. */}
           <section aria-labelledby="due-h">
             {balance.isLoading && <Skeleton className="h-28" />}
@@ -78,11 +98,11 @@ export default function ParentPayments() {
           {share.data && <YourShare s={share.data} />}
 
           {/* What the amount is for, line by line. */}
-          {unpaid.map(i => <Ledger key={i.id} i={i} />)}
+          {unpaid.map(i => <Ledger key={i.id} i={i} cards={cards} />)}
         </div>
 
         <div className="min-w-0 space-y-10">
-          {owes && <HowToPay info={info.data} invoices={unpaid} balance={Number(balance.data!.balance_minor)} split={!!share.data} />}
+          {owes && <HowToPay info={info.data} cards={cards} invoices={unpaid} balance={Number(balance.data!.balance_minor)} split={!!share.data} />}
 
           <ComingUp />
 
@@ -94,7 +114,7 @@ export default function ParentPayments() {
 }
 
 /** An unpaid invoice as a ledger: each line, grouped by child, then the total. */
-function Ledger({ i }: { i: Invoice }) {
+function Ledger({ i, cards }: { i: Invoice; cards: boolean }) {
   const items = useRows<B.ItemRow>(['invoice-items', i.id], B.INVOICE_ITEMS, [i.id]);
   const groups = React.useMemo(() => {
     const m = new Map<string, B.ItemRow[]>();
@@ -129,7 +149,25 @@ function Ledger({ i }: { i: Invoice }) {
           <dd className="tnum">{money(left)}</dd>
         </div>
       </dl>
+      {cards && left > 0 && <PayByCard invoice={i.id} amount={left} />}
     </section>
+  );
+}
+
+/** Stripe's secure page for this invoice: what is still owed, worked out by the server. */
+function PayByCard({ invoice, amount }: { invoice: string; amount: number }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  return (
+    <div className="mt-3">
+      <Button variant="primary" loading={busy} onClick={() => {
+        setBusy(true); setError(null);
+        payInvoiceByCard(invoice).catch(e => { setBusy(false); setError((e as Error).message.replace(/^[A-Z_]+:\s*/, '')); });
+      }}>
+        <CreditCard className="size-4" aria-hidden /> Pay {money(amount)} by card
+      </Button>
+      {error && <p role="alert" className="mt-1.5 text-[0.8125rem] text-critical">{error}</p>}
+    </div>
   );
 }
 
@@ -160,7 +198,7 @@ function CopyLine({ label, value, big }: { label: string; value: string; big?: b
  * invoices by number, so the payment is matched to their share. Card payment
  * is honest about not being connected yet.
  */
-function HowToPay({ info, invoices, balance, split }: { info?: B.PaymentInfo; invoices: Invoice[]; balance: number; split: boolean }) {
+function HowToPay({ info, cards, invoices, balance, split }: { info?: B.PaymentInfo; cards: boolean; invoices: Invoice[]; balance: number; split: boolean }) {
   const numbers = invoices.map(i => i.number);
   const family = !split && info?.reference;
   const reference = family ? info!.reference : numbers[0] ?? info?.reference ?? '';
@@ -202,8 +240,9 @@ function HowToPay({ info, invoices, balance, split }: { info?: B.PaymentInfo; in
         <div className="py-3">
           <p className="font-semibold">Card or Apple Pay</p>
           <p className="mt-0.5 text-[0.8438rem] text-ink-3">
-            Not available yet: the studio has not connected card payments. Until then, pay by transfer or at the studio;
-            they record it and it shows here straight away.
+            {cards
+              ? 'Use “Pay by card” on the invoice. You pay on Stripe’s secure page, and the studio sees it straight away. Your card details never reach the studio or Swayvo.'
+              : 'Not available yet: the studio has not connected card payments. Until then, pay by transfer or at the studio; they record it and it shows here straight away.'}
           </p>
         </div>
       </div>

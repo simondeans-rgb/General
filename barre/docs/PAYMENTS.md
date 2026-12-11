@@ -50,39 +50,57 @@
 - Parents see every invoice sent to them (never drafts), its lines and what
   has been paid against it.
 
-## What does not work yet
+## Card payments with Stripe Connect (B6, hosted mode)
 
-- **Card payments.** Nothing can be paid by card in the app until a payment
-  provider is connected (below). Until then the family home says "See how to
-  pay", not "Pay", and the office's failed-card figures offer "Show failed"
-  rather than a retry that cannot happen. The seeded "card" payments in the
-  demo are sample data.
+No card data ever touches Swayvo. Each school has its own Stripe account
+(Connect, **Express**); parents pay on Stripe's hosted Checkout **on the
+school's account** (a direct charge: the school is the seller, the payment is
+on its statement, Stripe's fee comes out of it, refunds and disputes are its
+own). Swayvo's share is `STRIPE_PLATFORM_FEE_BPS` (basis points, default 0,
+at most 1000). The static demo has no server, so it says card payments work
+in the live app.
 
-## What needs a server: card payments with Stripe
+**The school (owner only): Studio › Money › Card payments.**
+`POST /api/stripe/connect/ { studio, action }` (`lib/server/payments-route.ts`):
 
-No card data ever touches Swayvo. Parents pay on Stripe's hosted Checkout;
-Stripe reports back; Swayvo records a provider reference.
+- `start` makes the Express account once (GB, GBP, MCC 7911, idempotency key
+  `connect-account:<studio>`), keeps it in `studio_stripe` (0096), and
+  answers a one-use link to Stripe's onboarding. Stripe sends the owner back
+  to `/studio/?tab=money&stripe=back` (or `=again` if the link expired), and
+  the page asks `refresh`.
+- `refresh` reads the account from Stripe and keeps `charges_enabled`,
+  `payouts_enabled`, `details_submitted` and what is still due. The
+  `account.updated` webhook keeps the same, whenever Stripe changes it.
+- `dashboard` is a login link to the school's Express dashboard (payouts,
+  refunds, disputes).
 
-The pure parts are written and tested (`src/lib/payments/stripe.ts`,
-`tests/stripe.test.ts`). The static demo cannot host the two routes that
-use them. On a server deployment (drop `output: 'export'`):
+The database decides who may, as the signed-in person
+(`app.stripe_connect_state`, owner only); Stripe is called only after.
 
-**1. `POST /api/pay/[invoiceId]` — create a Checkout Session**
+**The parent: Payments › "Pay £x by card"**, shown on each unpaid invoice once
+the school's account can take cards (`app.cards_enabled`).
+`POST /api/pay/ { invoice }` reads `app.invoice_checkout` **as the parent**:
+it must be their own, issued and not hidden from them, with money still
+owed, and the school must be able to take cards (else `NOT_FOUND`,
+`NOTHING_OWED`, `NOT_READY`). The amount and the account come from the
+database, never the browser. The Checkout Session (idempotency key
+`checkout:<invoice>:<owed>:<user>`) carries the invoice id in its metadata;
+back at `/family/payments/?paid=INV-…` the page says thank you and checks
+for the payment for a minute.
 
-```ts
-// Read the invoice AS THE SIGNED-IN GUARDIAN, so RLS proves it is theirs.
-const [inv] = await readAs(session, `
-  select i.id, i.number, i.family_id, i.total_minor - i.paid_minor as outstanding_minor,
-         s.name as studio_name
-    from invoice i join studio s on s.id = i.studio_id where i.id = $1`, [invoiceId]);
-if (!inv) return new Response(null, { status: 404 });
-const checkout = await stripe.checkout.sessions.create(
-  checkoutSessionParams(inv, { success: `${origin}/family/payments?paid=1`, cancel: `${origin}/family/payments` }),
-  { idempotencyKey: `${inv.id}:${inv.outstanding_minor}` });
-return Response.redirect(checkout.url!, 303);
-```
+**Setting it up** (Stripe test mode first):
 
-The amount comes from the database, never from the request.
+1. Stripe → Connect → Express accounts, platform name Swayvo.
+2. `STRIPE_SECRET_KEY` in Vercel (secret).
+3. Two webhook endpoints at `/api/stripe/webhook/` (add the Vercel bypass
+   query parameter on a protected preview): one for **your account** and one
+   for **connected accounts**, each with `checkout.session.*`,
+   `payment_intent.succeeded`, `payment_intent.payment_failed`,
+   `charge.refunded`, `charge.refund.updated`, `charge.dispute.*`; the
+   connected one also `account.updated`. Their signing secrets go in
+   `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`.
+
+Tested with a fake Stripe (`tests/stripe-connect.test.ts`).
 
 **2. `POST /api/stripe/webhook/`** — built (hosted build only:
 `src/app/api/stripe/webhook/route.hosted.ts`, `lib/server/stripe-route.ts`).

@@ -10,6 +10,8 @@
  *   SUPABASE_STORAGE_BUCKET      optional: the private bucket, default `media`
  *   CRON_SECRET                  the every-minute worker's shared secret, 32+ characters (secret)
  *   CRON_RUN_TICK                optional: 1 = the worker also runs app.tick() (only without pg_cron)
+ *   STRIPE_SECRET_KEY            the platform's Stripe secret key, sk_test_… / sk_live_… (secret)
+ *   STRIPE_PLATFORM_FEE_BPS      optional: Swayvo's share of each parent payment, in basis points; default 0
  *   STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET   Stripe signing secrets (secret)
  *   BREVO_WEBHOOK_SECRET, POSTMARK_WEBHOOK_SECRET, RESEND_WEBHOOK_SECRET, TWILIO_TOKEN   delivery receipts (secret)
  *   DELIVERY_*, POSTMARK_TOKEN, RESEND_API_KEY, TWILIO_*, VAPID_*   sending (docs/DELIVERY.md)
@@ -26,6 +28,8 @@ import type { FilesDeps } from './files-route';
 import type { CronDeps } from './cron-route';
 import type { ReceiptDeps } from './receipt-route';
 import type { StripeDeps } from './stripe-route';
+import type { PaymentsDeps } from './payments-route';
+import { makeStripeApi } from './stripe-api';
 import { makeStorageAdmin, type StorageAdmin } from './storage-admin';
 import { supabaseInviteSender, type InviteDeps } from './invite-email-route';
 
@@ -93,4 +97,11 @@ export const inviteDeps = (): InviteDeps => {
     pool: serverPool(), verify: verify(), log,
     send: key ? supabaseInviteSender(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '') : null,
   };
+};
+
+export const paymentsDeps = (): PaymentsDeps => {
+  const key = process.env.STRIPE_SECRET_KEY;
+  const bps = Number(process.env.STRIPE_PLATFORM_FEE_BPS ?? 0);
+  return { pool: serverPool(), verify: verify(), log, stripe: key ? makeStripeApi(key) : null,
+           feeBps: Number.isFinite(bps) && bps >= 0 && bps <= 1000 ? bps : 0 };
 };

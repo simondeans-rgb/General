@@ -152,6 +152,8 @@ What you do once (A5): import the repository in Vercel and set
 | `SUPABASE_STORAGE_BUCKET` | optional, default `media` (the bucket `supabase/storage.sql` makes) | no |
 | `CRON_SECRET` | 32+ random characters (`openssl rand -hex 32`); the same value goes in Supabase Vault as `swayvo_cron_secret` (`supabase/scheduler.sql`) | **yes** |
 | `CRON_RUN_TICK` | `1` only if Vercel Cron replaces pg_cron (then the route runs `app.tick()` too); unset with pg_cron | no |
+| `STRIPE_SECRET_KEY` | card payments (B6): the platform's secret key (`sk_test_…` until live). Without it, Pay by card and Connect answer 503 | **yes** |
+| `STRIPE_PLATFORM_FEE_BPS` | optional: Swayvo's share of each parent payment in basis points; default 0, at most 1000 | no |
 | `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` | when Stripe is connected (B6): each endpoint's signing secret | **yes** |
 | `BREVO_WEBHOOK_SECRET` (or `POSTMARK_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`) | when that email provider is connected: the receipts webhook's password / signing secret (`docs/DELIVERY.md`) | **yes** |
 | `EMAIL_LOGO_URL` | optional: the Swayvo logo in the foot of the app's emails; default the staging project's public `brand` bucket (`docs/DELIVERY.md`, "How emails look"). Set it for production | no |

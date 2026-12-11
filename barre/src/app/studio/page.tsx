@@ -10,6 +10,7 @@ import { FrameworkSettings, ChipSettings } from '@/components/app/progress-setti
 import { PackSettings } from '@/components/app/pack-settings';
 import { AbsenceCreditSettings } from '@/components/app/absence-credit';
 import { BankDetailsSettings } from '@/components/app/bank-details';
+import { CardPaymentsSettings } from '@/components/app/card-payments';
 import { TrialFollowUpSettings } from '@/components/app/trial-feedback';
 import { RegisterSettings } from '@/components/app/register-settings';
 import { TimetableSharing } from '@/components/app/timetable-sharing';
@@ -67,7 +68,7 @@ export default function StudioSettings() {
             <RegisterSettings />
             <Advanced what="timetable sharing with other schools"><TimetableSharing /></Advanced>
           </>}
-          {tab === 'money' && <><BankDetailsSettings /><Advanced what="class packs and credit for missed classes"><PackSettings /><AbsenceCreditSettings /></Advanced></>}
+          {tab === 'money' && <><CardPaymentsSettings /><BankDetailsSettings /><Advanced what="class packs and credit for missed classes"><PackSettings /><AbsenceCreditSettings /></Advanced></>}
         </div>
       </div></div>
     </Shell>

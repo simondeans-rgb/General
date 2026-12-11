@@ -35,6 +35,15 @@ export async function handleStripeWebhook(body: string, signature: string | null
   if (typeof event?.id !== 'string' || typeof event.type !== 'string' || !event.data) return { status: 400, json: { error: 'not an event' } };
 
   try {
+    // A school's Stripe account changed (onboarding finished, or Stripe needs more from it): keep what it may do.
+    if (event.type === 'account.updated') {
+      const a = (event.data as { object?: Record<string, any> }).object ?? {};
+      if (typeof a.id === 'string') {
+        await withService(deps.pool, q => q(`select app.stripe_account_updated($1, $2, $3, $4, $5::text[])`,
+          [a.id, !!a.charges_enabled, !!a.payouts_enabled, !!a.details_submitted,
+           [...new Set([...(a.requirements?.past_due ?? []), ...(a.requirements?.currently_due ?? [])])]]));
+      }
+    }
     const [row] = await withService(deps.pool, q => q(RECORD_EVENT_SQL, eventRecordParams(event as { id: string; type: string })));
     const result = (row?.result ?? {}) as { duplicate?: boolean; outcome?: string };
     return { status: 200, json: { received: true, duplicate: !!result.duplicate, outcome: result.outcome ?? null } };

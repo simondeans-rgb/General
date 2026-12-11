@@ -256,10 +256,12 @@ export const SET_BANK_DETAILS = `select app.set_bank_details($1, $2, $3, $4, $5)
 
 /** What a family needs to pay by transfer. */
 export type PaymentInfo = { family_id: string; reference: string; payee_name: string | null;
-  sort_code: string | null; account_number: string | null; iban: string | null };
+  sort_code: string | null; account_number: string | null; iban: string | null;
+  /** The school takes card payments through Stripe (0096). */
+  cards?: boolean };
 export const MY_PAYMENT_INFO = `
 select f.id as family_id, app.payment_reference(f.name, f.id) as reference,
-       b.payee_name, b.sort_code, b.account_number, b.iban
+       b.payee_name, b.sort_code, b.account_number, b.iban, app.cards_enabled(f.studio_id) as cards
   from family f left join studio_bank_details b on b.studio_id = f.studio_id
  where f.deleted_at is null and f.id in (select app.guardian_family_ids())
  order by f.created_at limit 1`;
@@ -451,3 +453,9 @@ export const MARK_INVOICES_SEEN = `select app.mark_invoices_seen($1::uuid[]) as 
 export type SeenRow = { guardian_id: string; name: string; on_swayvo: boolean; emailed_at: string | null;
   email_status: string | null; email_problem: string | null; first_seen_at: string | null; last_seen_at: string | null; times: number | null };
 export const INVOICE_SEEN = `select * from app.invoice_seen_summary($1)`;
+
+/** The school's Stripe account, for the office (0096); no row until the owner starts. */
+export type StripeState = { account_id: string; charges_enabled: boolean; payouts_enabled: boolean;
+  details_submitted: boolean; requirements_due: string[]; updated_at: string };
+export const STRIPE_STATE = `select account_id, charges_enabled, payouts_enabled, details_submitted, requirements_due, updated_at
+  from studio_stripe where studio_id = $1`;
