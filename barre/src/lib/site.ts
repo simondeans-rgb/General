@@ -7,6 +7,22 @@
  */
 export const CONTACT_EMAIL: string | null = validEmail(process.env.NEXT_PUBLIC_CONTACT_EMAIL);
 
+/**
+ * Where the landing page sends people. On swayvo.co.uk the landing page is the
+ * front page and the app lives at app.swayvo.co.uk, so links to the app must
+ * name that host: set NEXT_PUBLIC_APP_URL=https://app.swayvo.co.uk. The demo
+ * is a separate static build; NEXT_PUBLIC_DEMO_URL points at it. Unset (the
+ * demo build itself), both stay on this site.
+ */
+export const APP_URL = siteUrl(process.env.NEXT_PUBLIC_APP_URL);
+export const DEMO_URL = siteUrl(process.env.NEXT_PUBLIC_DEMO_URL) || '/';
+export const appHref = (path: string) => `${APP_URL}${path}`;
+
+export function siteUrl(v: string | null | undefined): string {
+  const s = v?.trim().replace(/\/+$/, '');
+  return s && /^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(s) ? s : '';
+}
+
 export function validEmail(v: string | null | undefined): string | null {
   const s = v?.trim();
   // A placeholder domain (.example, .test, .invalid) is not a real address either.
