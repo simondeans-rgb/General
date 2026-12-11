@@ -4,7 +4,7 @@ import * as React from 'react';
 import { Suspense } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, AlertTriangle, ArrowRight, Search, Send, Banknote, Ban, Undo2, Trash2, Wallet, CalendarRange, Download, FileMinus, Mail,
+  Plus, AlertTriangle, ArrowRight, Search, Send, Banknote, Ban, Undo2, Trash2, Wallet, CalendarRange, Download, FileMinus, Mail, Eye,
 } from 'lucide-react';
 import { PrimaryAction } from '@/components/app/primary-action';
 import { Shell } from '@/components/app/shell';
@@ -32,7 +32,7 @@ import {
   FilterTabs,
 } from '@/components/ui';
 import * as B from '@/lib/repos/billing';
-import { money, dateShort, isoDate, toMinor } from '@/lib/format';
+import { money, dateShort, dayDateTime, isoDate, toMinor } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -231,7 +231,7 @@ function Billing() {
                       <td className="px-3 py-2.5 align-top">{i.family_name}
                         {i.billed_to && <span className="block text-[0.8125rem] text-ink-3">To {i.billed_to}</span>}</td>
                       <td className="tnum whitespace-nowrap px-3 py-2.5 align-top text-ink-2">{dateShort(i.due_on)}</td>
-                      <td className="px-3 py-2.5 align-top"><InvoiceStatus i={i} /></td>
+                      <td className="px-3 py-2.5 align-top"><InvoiceStatus i={i} /><SeenWord i={i} /></td>
                       <td className="tnum py-2.5 pl-3 text-right align-top font-semibold">
                         {isOpen(i.status) ? money(outstanding(i)) : <span className="font-normal text-ink-3">{money(i.total_minor)}</span>}
                       </td>
@@ -258,6 +258,7 @@ function Billing() {
                         {money(isOpen(i.status) ? outstanding(i) : i.total_minor)}
                       </span>
                       <span className="block text-[0.8125rem]"><InvoiceStatus i={i} /></span>
+                      <SeenWord i={i} />
                     </span>
                   </button>
                 </li>
@@ -340,6 +341,51 @@ function InvoiceStatus({ i }: { i: B.InvoiceRow }) {
     {!cardPaymentsEnabled() && <span className="font-normal text-ink-3">(demo)</span>}</span>;
   if (i.overdue) return <span className="font-semibold text-caution">{s.label}</span>;
   return <span className={cn(s.tone === 'positive' ? 'text-positive' : s.tone === 'caution' ? 'text-ink' : 'text-ink-3', 'font-medium')}>{s.label}</span>;
+}
+
+/** Under an unpaid invoice's status: has anyone it is for looked at it in Swayvo (0095)? */
+function SeenWord({ i }: { i: B.InvoiceRow }) {
+  if (!isOpen(i.status) || i.seen === undefined) return null;
+  return i.seen
+    ? <span className="mt-0.5 flex items-center justify-end gap-1 text-[0.75rem] text-ink-3 md:justify-start"><Eye className="size-3" aria-hidden />Seen</span>
+    : <span className="mt-0.5 block text-[0.75rem] text-ink-3">Not seen yet</span>;
+}
+
+/** Who the invoice is for: whether its email arrived, and when they looked at it in Swayvo. */
+function SeenSection({ id }: { id: string }) {
+  const rows = useRows<B.SeenRow>(['invoice-seen', id], B.INVOICE_SEEN, [id]);
+  if (!rows.data?.length) return null;
+  return (
+    <DetailSection title="Seen by the family">
+      <ul className="divide-y divide-line border-y border-line">
+        {rows.data.map(r => {
+          const email = !r.email_status ? null
+            : r.email_status === 'delivered' ? `Email delivered${r.emailed_at ? `, sent ${dateShort(r.emailed_at)}` : ''}`
+            : r.email_status === 'sent' ? `Emailed ${dateShort(r.emailed_at)}`
+            : r.email_status === 'queued' ? 'Email waiting to send'
+            : null;
+          const problem = r.email_status === 'bounced' || r.email_status === 'failed';
+          return (
+            <li key={r.guardian_id} className="py-2.5 text-sm">
+              <span className="block font-semibold">{r.name}</span>
+              <span className={cn('block text-[0.8125rem]', r.first_seen_at ? 'text-positive' : 'text-ink-2')}>
+                {r.first_seen_at
+                  ? `Looked at it ${dayDateTime(r.first_seen_at)}${(r.times ?? 1) > 1 && r.last_seen_at ? ` · ${r.times} times, last ${dayDateTime(r.last_seen_at)}` : ''}`
+                  : r.on_swayvo ? 'Not looked at it yet' : 'Not on Swayvo yet, so they can’t see it in the app'}
+              </span>
+              {email && <span className="block text-[0.8125rem] text-ink-3">{email}</span>}
+              {problem && (
+                <span className="block text-[0.8125rem] text-critical">
+                  The email didn’t arrive{r.email_problem ? `: ${r.email_problem}` : ''}. Check their email address.
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-[0.75rem] text-ink-3">“Looked at it” means they opened it in Swayvo. Swayvo doesn’t track whether emails are opened.</p>
+    </DetailSection>
+  );
 }
 
 // ── Invoice detail ───────────────────────────────────────────────────────
@@ -456,6 +502,8 @@ function InvoicePanel({ id, onClose }: { id: string; onClose: () => void }) {
             </ul>
             {i.note && <p className="mt-2 text-[0.8125rem] text-ink-2">{i.note}</p>}
           </DetailSection>
+
+          {i.status !== 'draft' && <SeenSection id={i.id} />}
 
           <DetailSection title="Payments">
             {payments.data?.length === 0 && <p className="text-sm text-ink-3">Nothing received yet.</p>}

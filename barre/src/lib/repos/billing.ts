@@ -64,6 +64,8 @@ export type InvoiceRow = {
   locations: string[];
   /** The guardian a split family's invoice is addressed to; null is the whole family (UR-17). */
   billed_to?: string | null;
+  /** Someone it is addressed to has looked at it in Swayvo (0095). */
+  seen?: boolean;
 };
 
 /** The locations a family's children are in a class at now (UR-33). */
@@ -89,6 +91,7 @@ select i.id, i.number, i.status, i.issued_on, i.due_on, i.total_minor, i.paid_mi
          and i.status in ('issued','part_paid') as failed,
        (select string_agg(description, ', ' order by created_at) from invoice_item it
          where it.invoice_id = i.id and it.deleted_at is null) as lines,
+       exists (select 1 from invoice_view v where v.invoice_id = i.id) as seen,
        ${INVOICE_LOCATIONS} as locations
   from invoice i join family f on f.id = i.family_id
  where i.deleted_at is null
@@ -440,3 +443,11 @@ export const FAMILY_OPEN_INVOICES = `
 select id, number, total_minor - paid_minor as owed_minor, due_on from invoice
  where family_id = $1 and deleted_at is null and status in ('issued','part_paid','refunded') and total_minor > paid_minor
  order by due_on nulls last, number`;
+
+/** A parent has looked at these invoices (Payments shows them; 0095). Their own only; the rest are ignored. */
+export const MARK_INVOICES_SEEN = `select app.mark_invoices_seen($1::uuid[]) as n`;
+
+/** For the office: each parent an invoice is for, whether its email arrived, and when they looked at it. */
+export type SeenRow = { guardian_id: string; name: string; on_swayvo: boolean; emailed_at: string | null;
+  email_status: string | null; email_problem: string | null; first_seen_at: string | null; last_seen_at: string | null; times: number | null };
+export const INVOICE_SEEN = `select * from app.invoice_seen_summary($1)`;

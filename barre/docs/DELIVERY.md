@@ -100,6 +100,14 @@ colour with `app.outbound_branding` (0094, service role only). The logo comes fr
 `brand` bucket (`supabase/storage.sql`); set `EMAIL_LOGO_URL` (not secret) to use another copy. Sign-in emails have
 their own templates (`supabase/email-templates/`).
 
+## Has the family seen the invoice?
+
+An invoice's panel in Billing shows, for each parent it is addressed to, whether the email about it arrived (its
+delivery receipt, through `notification.invoice_id`) and when they first and last looked at it in Swayvo; the list
+marks unpaid invoices "Seen" or "Not seen yet" (0095). A look is recorded when Payments shows the invoice in full
+(unpaid ones always are; older ones when opened). There are no tracking pixels: email opens are guesses (Apple Mail
+opens every message itself) and need consent under UK rules (PECR).
+
 ## Delivery receipts
 
 `POST /api/delivery/receipt/<provider>/` (`lib/server/receipt-route.ts`)

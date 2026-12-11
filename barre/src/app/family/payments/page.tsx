@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ChevronDown, Copy, Download } from 'lucide-react';
 import { downloadCsv } from '@/lib/csv';
-import { useDueReminders } from '@/components/app/family-money';
+import { useDueReminders, useMarkSeen } from '@/components/app/family-money';
 import { useFamilyVoice } from '@/components/app/adult-self';
 import { invoiceState } from '@/lib/payments/invoice-status';
 import { Shell } from '@/components/app/shell';
@@ -39,6 +39,8 @@ export default function ParentPayments() {
   const unpaid = (invoices.data ?? []).filter(i => i.status === 'issued' || i.status === 'part_paid')
     .sort((a, b) => String(a.due_on).localeCompare(String(b.due_on)));
   const due = unpaid[0]?.due_on;
+  // Unpaid invoices are shown line by line below, so the school can see they have been seen.
+  useMarkSeen(unpaid.map(i => i.id));
 
   return (
     <Shell title={voice.solo ? 'Your payments' : 'Payments'} allow={['guardian']}>
@@ -397,6 +399,7 @@ function InvoiceLine({ i }: { i: Invoice }) {
   const payments = useRows<B.PaymentRow>(['invoice-payments', i.id], B.INVOICE_PAYMENTS, [i.id], { enabled: open });
   const s = invoiceState(i);
   const outstanding = Number(i.total_minor) - Number(i.paid_minor);
+  useMarkSeen(open ? [i.id] : []);
   return (
     <li>
       <button onClick={() => setOpen(o => !o)} aria-expanded={open}

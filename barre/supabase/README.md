@@ -77,6 +77,7 @@ safe to run twice. Use the direct connection or the session pooler for migration
 | 0092 | files in hosted mode: `file_upload` (pending uploads, service role only), `app.file_upload_begin` / `_finish` / `app.file_download` (the permission decisions), the deletion queue's worker functions. The bucket itself: `supabase/storage.sql` |
 | 0093 | the scheduler's tick runs as the service role (`app.schedule_jobs`) |
 | 0094 | `app.outbound_branding` (service role only): each school's name and colour for the branded emails |
+| 0095 | has the family seen the invoice: `invoice_view` (office reads, written only by `app.mark_invoices_seen`), `notification.invoice_id`, `app.invoice_seen_summary` (who it is for, email delivery, when they looked) |
 
 ## Files and the scheduler
 
