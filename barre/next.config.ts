@@ -30,6 +30,17 @@ const config: NextConfig = {
   // The hosted server runs under these headers; the static export cannot set any.
   ...(hosted ? {
     poweredByHeader: false,
+    // On swayvo.co.uk the front page is the landing page. A vercel.json rewrite
+    // runs only after Next's own "/" page has matched, so it must be here, as a
+    // beforeFiles rewrite. vercel.json sends every other page on that host to
+    // app.swayvo.co.uk.
+    async rewrites() {
+      return {
+        beforeFiles: [{ source: '/', has: [{ type: 'host' as const, value: 'swayvo.co.uk' }], destination: '/welcome/' }],
+        afterFiles: [],
+        fallback: [],
+      };
+    },
     async headers() {
       return [{
         source: '/:path*',
