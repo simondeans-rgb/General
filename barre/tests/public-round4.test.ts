@@ -118,7 +118,8 @@ describe('/welcome says only what is true (U2)', () => {
     expect(page).toMatch(/href=\{appHref\('\/join\/'\)\}/);
     expect(page).toMatch(/no signal/);
     expect(page).toMatch(/safeguarding lead and its owner can read the log/);
-    expect(page).toMatch(/Demo pricing/);
+    expect(page).toMatch(/Pricing: one monthly price/);
+    expect(page).not.toMatch(/Demo pricing/);
   });
 
   it('the contact address is a setting; placeholder domains never show', () => {

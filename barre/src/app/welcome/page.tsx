@@ -418,7 +418,7 @@ function EveryStyle() {
   );
 }
 
-/* ── 7 · Plans: the demo's own figures, labelled as such ───────────────── */
+/* ── 7 · Plans: Swayvo's prices (DEMO_PLANS, kept in step with the plan table) ── */
 const poundsA = (minor: number) => `£${(minor / 100).toFixed(0)}`;
 const limit = (n: number | null, one: string, many: string) => n == null ? `Unlimited ${many}` : `Up to ${n} ${n === 1 ? one : many}`;
 
@@ -446,8 +446,8 @@ function Plans() {
           ))}
         </ul>
         <p className="mt-6 max-w-2xl text-[0.8125rem] text-ink-3">
-          Demo pricing: these are the plans set up in this demo, not a quote. Prices for your school are confirmed
-          when we set you up. Card payments for families are not connected yet; families pay by bank transfer.
+          Pricing: one monthly price for your school, starting with a free trial. Swayvo takes no cut of the fees
+          families pay you, and you can cancel at any time.
         </p>
       </div>
     </section>
