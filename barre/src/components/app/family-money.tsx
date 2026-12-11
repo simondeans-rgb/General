@@ -24,3 +24,21 @@ export function useDueReminders() {
       .catch(() => undefined);
   }, [session, qc]);
 }
+
+/**
+ * The school can see a parent has looked at an invoice (0095): Payments
+ * calls this with the invoices it is showing in full. Only a parent's own
+ * issued invoices count (the server decides); it never blocks the screen.
+ */
+const seenSent = new Set<string>();
+export function useMarkSeen(ids: string[]) {
+  const { session } = useSession();
+  const key = ids.slice().sort().join(',');
+  React.useEffect(() => {
+    if (!session || session.role !== 'guardian' || !key) return;
+    const fresh = key.split(',').filter(id => !seenSent.has(`${session.userId}:${id}`));
+    if (!fresh.length) return;
+    fresh.forEach(id => seenSent.add(`${session.userId}:${id}`));
+    runAs(session, q => q(B.MARK_INVOICES_SEEN, [fresh])).catch(() => undefined);
+  }, [session, key]);
+}

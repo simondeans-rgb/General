@@ -14,6 +14,9 @@ export type Identity = {
   /** The Supabase Auth user id (auth.users.id) — not yet a Swayvo account. */
   authId: string;
   email: string | null;
+  /** The Supabase sign-in session this token belongs to (its `session_id`
+   *  claim). Ended by signing out (everywhere), checked by the server. */
+  sessionId: string | null;
 };
 
 export type VerifierConfig = {
@@ -55,7 +58,8 @@ export function makeVerifier(cfg: VerifierConfig): Verifier {
     if (payload.role !== 'authenticated' || payload.is_anonymous === true) return null;
     if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) return null;
     const email = typeof payload.email === 'string' && payload.email ? payload.email.toLowerCase() : null;
-    return { authId: payload.sub.toLowerCase(), email };
+    const sessionId = typeof payload.session_id === 'string' && UUID.test(payload.session_id) ? payload.session_id.toLowerCase() : null;
+    return { authId: payload.sub.toLowerCase(), email, sessionId };
   };
 }
 

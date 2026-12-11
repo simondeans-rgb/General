@@ -122,9 +122,9 @@ Each step ends with a check that must pass before the next.
 |---|---|---|
 | B1 | **Server mode.** ✅ **Built.** `NEXT_PUBLIC_DATA_MODE=hosted` builds a server app (no `output: 'export'`); `readAs`/`runAs` send each statement as a hash to `/api/db`, which runs only allowlisted SQL as the verified user. The demo build is unchanged (the default). See `docs/ARCHITECTURE.md`, "Hosted mode". | ✅ Full suite passes; demo still builds as a static export; hosted build passes the end-to-end check (`scripts/hosted-e2e.mts`). |
 | B2 | **Database.** Staging loaded from `supabase/sql` (done by you). New migrations from now on: `scripts/supabase-apply.mts` (see `supabase/README.md`); 0088 and 0089 are the first. Then run the full suite against staging. | 923+ tests pass against Supabase. |
-| B3 | **Sign-in.** ✅ **Core built:** Supabase Auth with email and password or a magic link (`/signin`), `/api/me` maps the verified sign-in to the Swayvo account, first sign-in links by confirmed email (0088), people no school has are asked to get an invitation, invitations ask for a sign-in first, sign-out everywhere. **Still to do:** password reset and "set a password" screens, sign-in emails through Postmark (custom SMTP, A7), session timeout on shared devices. | ✅ Locally: each role sees only what the rules allow, a stranger sees nothing, forged tokens are refused. On staging: once deployed (below). |
-| B4 | **Files.** Private Storage bucket and signed links (`hostedStorageAdapter`, already written), bucket rules from `docs/SECURITY.md`. | A family can open their class's video; nobody else can; links expire. |
-| B5 | **Scheduler.** `pg_cron` runs `app.tick()` every minute; a scheduled job sends the email/text queue (`scripts/deliver.mts` logic as a server route or Supabase function) and receives delivery receipts. | Reminders, digests and urgent notices arrive on staging; a bounced address shows on the Delivery tab. |
+| B3 | **Sign-in.** ✅ **Built:** Supabase Auth with a password, or a link or code by email (`/signin`); `/api/me` maps the verified sign-in to the Swayvo account; first sign-in links by confirmed email (0088); people no school has are asked to get an invitation. Password reset (`/signin` → email → `/auth/confirm` → `/reset`); **Sign-in and security** (`/security`, every role: the sign-in email, set or change a password, sign out here or everywhere; "everywhere" takes effect within 30 seconds, 0090); "This is a shared device" (sessionStorage, signed out after 30 idle minutes) and an 8-hour inactivity sign-out for office roles; invitations emailed by Supabase Auth and accepted with a real sign-in (0090); sign-in emails in Swayvo's voice (`supabase/email-templates`). **You:** paste the templates, switch Supabase's email to Brevo (custom SMTP), and the Auth settings below ("Sign-in emails", "Supabase Auth settings"). | ✅ Locally (`scripts/hosted-e2e.mts`, against a stand-in for Supabase Auth): each role sees only what the rules allow, a stranger sees nothing, forged tokens are refused; a code by email, setting a password, password sign-in, sign out everywhere, a password reset, a shared device's idle sign-out, "too many requests", and an invitation emailed, accepted and linked. On staging: once deployed (below). |
+| B4 | **Files.** ✅ **Built.** One private bucket (`supabase/storage.sql`: deny-all for everyone but the service role, 50 MB, the app's file types). The server signs one-off upload URLs and 60-second read URLs with `SUPABASE_SERVICE_ROLE_KEY`, only after the database says yes as the signed-in person (0092; `/api/files/*`). `resource_file` keeps the object key. | ✅ Locally (tests, and the end-to-end check against a stand-in Storage): a family opens their class's material, consent rules hold, nobody else can, links expire. On staging: once the bucket and the key are set (below). |
+| B5 | **Scheduler.** ✅ **Built.** `pg_cron` runs `app.tick()` every minute and, through `pg_net`, calls `/api/cron/deliver/` (secret `CRON_SECRET`, kept in Vault) to send the queue (0091; `supabase/scheduler.sql`; Vercel Cron as an alternative). Delivery receipts at `/api/delivery/receipt/<provider>/` and Stripe's webhook at `/api/stripe/webhook/`, each behind its provider's signature. Providers stay log-only until keys exist. See `docs/DELIVERY.md`, "The scheduler". | ✅ Locally (tests). On staging: `cron.job_run_details` shows both jobs succeeding every minute; reminders, digests and urgent notices arrive once providers are connected; a bounced address shows on the Delivery tab. |
 | B6 | **Parents pay schools (Stripe Connect).** School onboarding to Stripe Express from Settings; Checkout on each invoice charged to the school's account; the webhook route records payments, refunds and disputes (`app.record_provider_event`, already built and tested); payment exceptions fill from real events. | Test-mode card payments, refunds and a dispute reconcile; duplicates are ignored. |
 | B7 | **Schools pay you (Stripe Billing).** Plans → Stripe Prices; trial → subscription; the Customer Portal for card and invoices; failed-payment handling (read-only after a grace period — `studio_writable` exists); the platform screen shows MRR and status. | A test school can start a trial, subscribe, fail a payment and recover. |
 | B8 | **Backups.** Nightly logical export to a separate store (in addition to Supabase's backups); a monthly restore test into staging using `app.school_restore`; `app.integrity_check` nightly with an alert. | A restore drill is documented in `BACKUP-AND-RECOVERY.md`. |
@@ -148,13 +148,24 @@ What you do once (A5): import the repository in Vercel and set
 | `DATABASE_CA_CERT` | optional: the project's SSL certificate (Database → SSL), so the server checks it is talking to Supabase; without it the connection is encrypted but not verified | no |
 | `SUPABASE_JWT_SECRET` | only for an older project that signs with the legacy shared secret (Project Settings → API → JWT secret). New projects use published signing keys and need nothing here | **yes** |
 | `DATABASE_POOL_MAX` | optional, default 3 | no |
+| `SUPABASE_SERVICE_ROLE_KEY` | the project's **service role / secret** key (Project Settings → API keys). Signs file upload and download URLs and emails invitations; nothing in the browser uses it. Without it, file routes refuse (503) | **yes** — server only, never `NEXT_PUBLIC_` |
+| `SUPABASE_STORAGE_BUCKET` | optional, default `media` (the bucket `supabase/storage.sql` makes) | no |
+| `CRON_SECRET` | 32+ random characters (`openssl rand -hex 32`); the same value goes in Supabase Vault as `swayvo_cron_secret` (`supabase/scheduler.sql`) | **yes** |
+| `CRON_RUN_TICK` | `1` only if Vercel Cron replaces pg_cron (then the route runs `app.tick()` too); unset with pg_cron | no |
+| `STRIPE_SECRET_KEY` | card payments (B6): the platform's secret key (`sk_test_…` until live). Without it, Pay by card and Connect answer 503 | **yes** |
+| `STRIPE_PLATFORM_FEE_BPS` | optional: Swayvo's share of each parent payment in basis points; default 0, at most 1000 | no |
+| `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` | when Stripe is connected (B6): each endpoint's signing secret | **yes** |
+| `BREVO_WEBHOOK_SECRET` (or `POSTMARK_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`) | when that email provider is connected: the receipts webhook's password / signing secret (`docs/DELIVERY.md`) | **yes** |
+| `EMAIL_LOGO_URL` | optional: the Swayvo logo in the foot of the app's emails; default the staging project's public `brand` bucket (`docs/DELIVERY.md`, "How emails look"). Set it for production | no |
+| `NEXT_PUBLIC_OFFICE_IDLE_MINUTES` | optional: minutes without activity before owners, administrators and Swayvo staff are signed out; default 480 (8 hours), kept between 5 and 10080 | no |
 
 Never set `NEXT_PUBLIC_AUTH_TEST_HOOK` or `NEXT_PUBLIC_BASE_PATH` on Vercel (the first is for the local end-to-end
 check; the second is the demo's GitHub Pages sub-path).
 
-In Supabase (Authentication → URL Configuration): **Site URL** `https://staging.<domain>`; **Redirect URLs** add
-`https://staging.<domain>/signin/` (and the Vercel preview address while testing). Authentication → Providers →
-Email: on, "Confirm email" on.
+In Supabase (Authentication → URL Configuration): **Site URL** `https://staging.<domain>`; **Redirect URLs**
+`https://staging.<domain>/auth/confirm/**` (every sign-in email lands there) and, while testing, the exact Vercel
+preview address with `/auth/confirm/**` — not a wildcard over `vercel.app` (see "Supabase Auth settings").
+Authentication → Providers → Email: on, "Confirm email" on.
 
 To sign in to staging as a demo person (their emails are made up), give one a real address you own, then use a magic
 link at `/signin` with it:
@@ -166,6 +177,105 @@ DATABASE_URL=<direct connection string> npx tsx scripts/link-staging-user.mts --
 (`owner`, `admin`, `teacher`, `parent`, `student`, `platform`; `you+parent@example.com` style addresses work for
 several.) The first sign-in links your Supabase login to that person.
 
+### Files and the scheduler on a project (B4, B5)
+
+Once, per project, in this order (each step is safe to repeat):
+
+1. **Migrations 0091 and 0092**: `DATABASE_URL=<direct, 5432> npx tsx scripts/supabase-apply.mts`
+   (or `--print --after 0089` and run the output in the SQL Editor). 0091 schedules nothing until step 3.
+2. **Storage**: run `supabase/storage.sql` in the SQL Editor (the private `media` bucket and its deny-all rules).
+3. **Scheduler**: edit the two placeholders in `supabase/scheduler.sql` (the `CRON_SECRET` value and
+   `https://<app>/api/cron/deliver/`), plus the Vercel bypass secret while the app is a protected preview, and run it.
+4. **Vercel**: set `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` (both secret), then redeploy.
+5. **Check**: `select jobname, status, start_time from cron.job_run_details join cron.job using (jobid) order by start_time desc limit 5;`
+   shows `succeeded` each minute, and `select status_code, content from net._http_response order by created desc limit 3;`
+   shows `200 {"ok":true,…}`. Add material with a file on a class; it plays from a link that stops working after a minute.
+### Sign-in emails (B3)
+
+Supabase Auth sends the sign-in emails: a sign-in link (with a code to type), the first sign-in's confirmation, a
+password reset, an invitation, an email change and the code that confirms a password change. Swayvo's versions are in
+`barre/supabase/email-templates/` (generated by `scripts/build-email-templates.mjs`; edit the script, then run it).
+
+**Free plan:** Supabase only accepts custom templates once custom SMTP (Brevo, step (b)) is set up, or on a paid
+plan. Until then its standard emails are sent, and they still work: `/auth/confirm` also accepts their links
+(a `?code=` or `#token_hash=`). Staging status (3 Dec 2026): minimum password length 10, secure password change on,
+"password changed" and "email changed" notices on, redirect URLs = the exact preview address only; templates
+waiting for Brevo.
+
+**(a) Paste the templates** — for each project (staging, then production), Supabase → **Authentication → Emails →
+Templates**:
+
+| Template in Supabase | Paste the file | Subject |
+|---|---|---|
+| Confirm signup | `confirm-signup.html` | `Sign in to Swayvo` |
+| Invite user | `invite.html` | `{{ if .Data.studio_name }}{{ .Data.studio_name }} has invited you to Swayvo{{ else }}You’re invited to Swayvo{{ end }}` |
+| Magic Link | `magic-link.html` | `Your Swayvo sign-in link` |
+| Change Email Address | `change-email.html` | `Confirm your new email for Swayvo` |
+| Reset Password | `reset-password.html` | `Choose a new Swayvo password` |
+| Reauthentication | `reauthentication.html` | `{{ .Token }} is your Swayvo code` |
+
+Open the file on GitHub → **Raw** → select all → copy → paste into the template's body (the "Source" view), set the
+subject, **Save**. Then send yourself a sign-in link from `/signin` to check it. The links go to
+`{{ .RedirectTo }}#token_hash=…`: the app's own `/auth/confirm` page, which works in any browser on any device and
+uses the link only when the person taps the button (so a mail scanner that opens links cannot use it up). Until the
+templates are pasted, Supabase's default emails still work, but only in the browser that asked for them.
+
+**(b) Send them through Brevo** (custom SMTP; the same Brevo account the app's own emails use, see
+`docs/DELIVERY.md`, "Brevo"). First, in Brevo → **Senders, Domains & Dedicated IPs**, add and verify the sending
+domain (e.g. `mail.<domain>`) and add the SPF, DKIM and DMARC records Brevo shows to your DNS. Then Supabase →
+**Authentication → Emails → SMTP Settings** → **Enable custom SMTP**:
+
+| Field | Value |
+|---|---|
+| Sender email | an address on the domain verified in Brevo, e.g. `signin@mail.<domain>` (a monitored reply address is kinder: people do reply) |
+| Sender name | `Swayvo` |
+| Host | `smtp-relay.brevo.com` |
+| Port number | `587` (STARTTLS) |
+| Minimum interval between emails | `60` seconds (per address; the sign-in page also waits a minute before "Send it again") |
+| Username | your Brevo **SMTP login** (Brevo → SMTP & API → SMTP) |
+| Password | a Brevo **SMTP key** made for Supabase on the same page (one key per use, so it can be revoked on its own) |
+
+In Brevo's transactional settings, keep **click tracking and open tracking off** for these emails if your account
+has them on: tracking rewrites the link (and a scanner following it could spend it) and is not something to do to
+parents and children. Then raise Supabase's email limit (Authentication → Rate Limits → "Rate limit for sending
+emails") from the built-in 2 an hour to about 100 an hour for a pilot (within your Brevo plan's daily allowance).
+The SMTP key is a secret: paste it only into Supabase, never into the repository or a chat. Check with
+mail-tester.com that SPF, DKIM and DMARC pass.
+
+Until (b) is done, Supabase's built-in email sends only to the project's own team members and only 2 an hour: an
+invitation to anyone else is refused, and the office is told to copy the link and send it themselves.
+
+### Supabase Auth settings (B3)
+
+Read from the staging project on 3 December 2026 (Management API, read only). Change them in Authentication →
+Providers → Email, Authentication → Rate Limits, and Authentication → URL Configuration:
+
+| Setting | Now | Recommended | Why |
+|---|---|---|---|
+| Minimum password length | 6 | **10** | The app asks for 10; length beats rules about symbols (NCSC). Supabase should refuse what the app refuses. |
+| Password requirements | none | none | Length matters more than character classes, which push people to predictable patterns. |
+| Leaked password protection (HaveIBeenPwned) | off | **on** (Pro plan) | Refuses passwords already in public breaches; the app explains why. Not available on the free plan staging is on. |
+| Secure password change | off | **on** | Someone with a stolen session cannot change the password without the emailed code (the app asks for it; Reauthentication template). |
+| Require current password to update | off | off | People who sign in by email link have no password to give; secure password change covers this. |
+| Secure email change | on | on | Both addresses must confirm. (The app does not offer email changes: schools change a person's email.) |
+| Confirm email | on | on | First sign-in proves the address, which is what links a Swayvo account (0088). |
+| Allow new users to sign up | on | on | Needed: an invited or already-known person's first email sign-in creates their Supabase user. A stranger who signs up sees nothing and is asked for an invitation. |
+| Email OTP expiry / length | 3600 s / 8 digits | keep | An hour for a link or code; the templates say so. |
+| Email notifications: password changed, email changed | off | **on** | A person learns at once if their password or email was changed without them. (Default Supabase wording until templated.) |
+| Rate limit: emails | 2 an hour (built-in email) | about **100 an hour** once on Brevo | The built-in limit is for testing. |
+| Rate limits: sign-ins and sign-ups, token verifications, token refreshes | 30 and 30 per 5 minutes per IP address, 150 | keep | Supabase's defaults; the app turns "too many requests" into a kind sentence with when to try again. |
+| CAPTCHA | off | off for now; **Cloudflare Turnstile** if abuse appears | Needs a widget on /signin; worth it only if the rate limits are not enough. |
+| Sessions: inactivity timeout, time-box | none | optional (Pro plan), e.g. 30 days | The app already signs out shared devices after 30 idle minutes and office roles after 8 hours; this would be the server-side backstop. |
+| Site URL | the preview address | `https://staging.<domain>` once it exists | Where links fall back to; `/` forwards a sign-in link to `/auth/confirm`. |
+| Redirect URLs | `https://*-simon-s-projects23.vercel.app/**`, the preview address, `http://localhost:3000/**` | **exact** addresses only: `https://staging.<domain>/auth/confirm/**` (and the preview address while testing) | A wildcard over `vercel.app` also matches another Vercel account's project named `<anything>-simon-s-projects23`: someone could ask for a password reset for a real person with their own site as the redirect, and receive the link when that person taps it. Drop `localhost` in production. |
+
+**Abuse and rate limits on /signin.** Supabase limits sign-in attempts, email sends and code checks per IP address and
+per project (above); the app adds a one-minute wait before "Send it again" and shows Supabase's "too many" answers
+as "wait a few minutes" or "you can ask for another in 37 seconds", never Supabase's own words. "Forgot your
+password?" answers the same whether or not the address has a sign-in, so it cannot be used to find out who has one.
+An invitation is emailed at most once a minute and five times in all (0090). If someone does hammer /signin,
+turn on Turnstile (CAPTCHA) and lower the sign-in limit; the app needs a small change to show the widget.
+
 ### Environment variables
 
 Set in Vercel (server-only unless marked public) and in the Supabase scheduled job:
@@ -174,7 +284,11 @@ Set in Vercel (server-only unless marked public) and in the Supabase scheduled j
 |---|---|---|
 | `NEXT_PUBLIC_DATA_MODE` | public | `hosted` (the demo build leaves it unset) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public | the Supabase project |
-| `SUPABASE_SERVICE_ROLE_KEY` | server only | for the scheduler and webhooks only (not used yet) |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | signs Storage URLs for files (B4) and emails invitations |
+| `SUPABASE_STORAGE_BUCKET` | server only | optional, default `media` |
+| `CRON_SECRET`, `CRON_RUN_TICK` | server only | the every-minute worker route (B5); the secret also in Supabase Vault |
+| `BREVO_WEBHOOK_SECRET` (or `POSTMARK_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`, `TWILIO_STATUS_CALLBACK_URL`) | server only | delivery receipts |
+| `NEXT_PUBLIC_OFFICE_IDLE_MINUTES` | public, optional | inactivity sign-out for office roles, minutes (default 480) |
 | `DATABASE_URL` | server only | the app: the transaction pooler (6543). Migrations and jobs: the direct connection (5432) |
 | `SUPABASE_JWT_SECRET` | server only | legacy projects only: the HS256 signing secret |
 | `DATABASE_CA_CERT` | server only | optional: verify the database's certificate |

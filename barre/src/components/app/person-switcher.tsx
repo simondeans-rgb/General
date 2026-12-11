@@ -3,7 +3,8 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { Check, LogOut } from 'lucide-react';
+import Link from 'next/link';
+import { Check, KeyRound, LogOut } from 'lucide-react';
 import { PERSONA_GROUPS, useSession, type Persona } from '@/lib/auth/session';
 import { Button } from '@/components/ui';
 import { initials } from '@/lib/format';
@@ -28,7 +29,7 @@ const ROLE_HOME = { owner: '/today', admin: '/today', teacher: '/teach',
  * 56px header rather than the viewport, and the sheet renders off-screen.
  */
 export function PersonSwitcher({ className, label }: { className?: string; label?: string }) {
-  const { session, signIn, signOut } = useSession();
+  const { session, signIn, signOut, hosted } = useSession();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [mounted, setMounted] = React.useState(false);
@@ -89,7 +90,15 @@ export function PersonSwitcher({ className, label }: { className?: string; label
             {HOSTED ? (<>
             {/* Hosted: a real sign-in, so there is nobody else to switch to. */}
             <h2 id="switch-title" className="font-display text-[1.375rem] font-[800] leading-tight [font-stretch:112%]">{session.name}</h2>
-            <p className="mb-4 mt-1 text-[0.8438rem] text-ink-3">Signing out here signs you out on every device.</p>
+            {hosted?.email && <p className="mt-1 break-all text-[0.8438rem] text-ink-3">Signed in as {hosted.email}{hosted.shared ? ' · shared device' : ''}</p>}
+            <Link href="/security" onClick={() => setOpen(false)}
+                  className="mb-2 mt-3 flex min-h-[52px] items-center gap-3 border-y border-line py-2 hover:bg-surface-2/70">
+              <KeyRound className="size-4 shrink-0 text-ink-3" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">Sign-in and security</span>
+                <span className="block text-[0.8125rem] text-ink-3">Your password, and signing out of other devices</span>
+              </span>
+            </Link>
             </>) : (<>
             <h2 id="switch-title" className="font-display text-[1.375rem] font-[800] leading-tight [font-stretch:112%]">Switch person</h2>
             <p className="mb-4 mt-1 text-[0.8438rem] text-ink-3">
@@ -136,8 +145,8 @@ export function PersonSwitcher({ className, label }: { className?: string; label
             <div className="mt-2 flex gap-2 border-t border-line pt-3">
               <Button className="flex-1" onClick={() => setOpen(false)}>Close</Button>
               <Button className="flex-1" variant="secondary"
-                      onClick={() => { setOpen(false); if (signOut()) router.replace('/'); }}>
-                <LogOut className="size-4" aria-hidden /> Sign out
+                      onClick={() => { setOpen(false); if (signOut()) router.replace(HOSTED ? '/signin/?signed_out=device' : '/'); }}>
+                <LogOut className="size-4" aria-hidden /> {HOSTED ? 'Sign out here' : 'Sign out'}
               </Button>
             </div>
           </div>

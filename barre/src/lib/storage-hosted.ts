@@ -1,97 +1,100 @@
 /**
- * Hosted file storage: Supabase Storage, private bucket, short-lived signed URLs.
+ * Hosted file storage, as the browser sees it: the app's own server routes,
+ * never Supabase Storage with the person's sign-in.
  *
- * Not used by the demo (which keeps bytes in the in-browser database), and it
- * cannot run here: there is no Supabase project behind this build. It is the
- * real adapter a hosted deployment switches on, written against the Storage
- * REST API so it needs no extra dependency, and the parts that matter for
- * safety are covered by tests with a stubbed fetch (tests/video-access.test.ts).
+ * The bucket is private and refuses everyone but the service role
+ * (supabase/storage.sql). The server (lib/server/files-route.ts) asks the
+ * database, as the signed-in person, whether they may add or read a file
+ * (migration 0092), and only then signs a URL:
  *
- * The rules it keeps (docs/SECURITY.md, "Media of children"):
- *   - the bucket is private; this file never builds an `/object/public/` URL
- *   - every read is a signed URL that expires in MEDIA_URL_TTL_SECONDS
- *   - a URL is only signed for a caller the database says may read the file
- *     (app.can_read_media, the same check the bucket's own policy calls),
- *     so withdrawing consent stops new URLs at once and old ones lapse in
- *     about a minute
- *   - nothing stores the signed URL; it is minted on each Play
+ *   upload    POST /api/files/upload/   → a one-off upload URL for an
+ *             unguessable key under the school's folder; the bytes go
+ *             straight to Storage (PUT), never through the app's server;
+ *             POST /api/files/complete/ → the server checks the object
+ *             arrived, and the database records it
+ *   read      POST /api/files/download/ → a URL that lives 60 seconds,
+ *             minted on each Play and never stored
+ *
+ * Withdrawing consent for a child in a video stops new URLs at once (the
+ * database says no); one already handed out lapses within a minute.
  */
+import { uploadProblem, MEDIA_URL_TTL_SECONDS, MEDIA_URL_TTL_MAX } from './storage-limits';
 
-/** How long a signed media URL lives. Long enough to start playback. */
-export const MEDIA_URL_TTL_SECONDS = 60;
-/** Never sign for longer than this, whatever the caller asks. */
-export const MEDIA_URL_TTL_MAX = 300;
-
-export type HostedStorageConfig = {
-  /** https://<project>.supabase.co */
-  url: string;
-  /** The project's anon key (public by design; RLS does the work). */
-  anonKey: string;
-  /** A PRIVATE bucket. Public buckets are refused. */
-  bucket: string;
-  /** The signed-in person's access token (Supabase Auth). */
-  accessToken: () => Promise<string | null>;
-  /** Asks the database, as the caller, whether they may read this object. */
-  canRead: (objectKey: string, viewer?: unknown) => Promise<boolean>;
-  ttlSeconds?: number;
-  maxBytes?: number;
-  fetch?: typeof fetch;
-};
-
+export { MEDIA_URL_TTL_SECONDS, MEDIA_URL_TTL_MAX };
 export const OBJECT_PREFIX = 'object:';
-
-/** `<studio>/<resource>/<random>.<ext>`: the first folder is the school, which
- *  the bucket's insert policy checks against the uploader's staff role. */
-export function objectKeyFor(studioId: string, resourceId: string, fileName: string, rand: string): string {
-  const ext = (fileName.split('.').pop() ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-  return `${studioId}/${resourceId}/${rand}${ext ? '.' + ext : ''}`;
-}
 
 export function objectKeyFromPath(path: string): string | null {
   return path.startsWith(OBJECT_PREFIX) ? path.slice(OBJECT_PREFIX.length) : null;
 }
 
-const encodeKey = (key: string) => key.split('/').map(encodeURIComponent).join('/');
+export type HostedFilesConfig = {
+  /** Where the app is served from (NEXT_PUBLIC_BASE_PATH). */
+  base: string;
+  /** The signed-in person's Supabase access token. */
+  token: () => Promise<string | null>;
+  fetch?: typeof fetch;
+  /** Send the bytes to a signed upload URL; XMLHttpRequest by default, for progress. */
+  put?: (url: string, file: Blob, mime: string, onProgress?: (fraction: number) => void) => Promise<void>;
+};
 
-export function createHostedMedia(config: HostedStorageConfig) {
-  const f = config.fetch ?? fetch;
-  const base = config.url.replace(/\/+$/, '');
-  const ttl = Math.max(1, Math.min(config.ttlSeconds ?? MEDIA_URL_TTL_SECONDS, MEDIA_URL_TTL_MAX));
+const SERVER_ERROR = 'Something went wrong on the server. Try again in a moment.';
 
-  async function headers(extra: Record<string, string> = {}) {
-    const token = await config.accessToken();
-    if (!token) throw new Error('Sign in again to open this file.');
-    return { apikey: config.anonKey, Authorization: `Bearer ${token}`, ...extra };
+/** PUT with upload progress (fetch cannot report it). */
+export function xhrPut(url: string, file: Blob, mime: string, onProgress?: (fraction: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    x.setRequestHeader('content-type', mime);
+    x.setRequestHeader('x-upsert', 'false');
+    x.setRequestHeader('cache-control', 'private, max-age=0');
+    if (onProgress) x.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => x.status >= 200 && x.status < 300 ? resolve() : reject(new Error('The file store refused the upload. Try again.'));
+    x.onerror = () => reject(new Error('The upload stopped: check the connection and try again.'));
+    x.send(file);
+  });
+}
+
+export function createHostedFiles(cfg: HostedFilesConfig) {
+  const f = cfg.fetch ?? fetch;
+  const api = (p: string) => `${cfg.base}/api/files/${p}/`;
+
+  async function call<T>(action: 'upload' | 'complete' | 'download', body: Record<string, unknown>): Promise<T> {
+    const token = await cfg.token();
+    if (!token) throw new Error('SIGNED_OUT: Sign in again to use files.');
+    const res = await f(api(action), {
+      method: 'POST', cache: 'no-store',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    let out: T & { error?: string };
+    try { out = await res.json(); } catch { throw new Error(SERVER_ERROR); }
+    if (!res.ok) throw new Error(out.error ?? SERVER_ERROR);
+    return out;
   }
 
   return {
-    ttl,
-    /** Put the bytes in the private bucket. Never upserts over another file. */
-    async put(key: string, body: Blob, mime: string): Promise<void> {
-      const res = await f(`${base}/storage/v1/object/${encodeURIComponent(config.bucket)}/${encodeKey(key)}`, {
-        method: 'POST', body, headers: await headers({ 'Content-Type': mime, 'x-upsert': 'false', 'cache-control': 'private, max-age=0' }),
-      });
-      if (!res.ok) throw new Error('The file store refused the upload.');
+    async upload(file: File, mime: string, resourceId: string, studioId: string | null,
+                 onProgress?: (fraction: number) => void): Promise<string> {
+      const problem = uploadProblem(mime, file.size);
+      if (problem) throw new Error(`${problem.code}: ${problem.message}`);
+      const { upload, url } = await call<{ upload: string; url: string }>('upload',
+        { resource: resourceId, name: file.name, type: mime, size: file.size, studio: studioId });
+      await (cfg.put ?? xhrPut)(url, file, mime, onProgress);
+      const { path } = await call<{ path: string }>('complete', { upload, studio: studioId });
+      return path;
     },
 
-    /** A short-lived URL for one object, or null if this person may not have it. */
-    async sign(key: string, viewer?: unknown): Promise<string | null> {
-      if (!(await config.canRead(key, viewer))) return null;
-      const res = await f(`${base}/storage/v1/object/sign/${encodeURIComponent(config.bucket)}/${encodeKey(key)}`, {
-        method: 'POST', body: JSON.stringify({ expiresIn: ttl }),
-        headers: await headers({ 'Content-Type': 'application/json' }),
-      });
-      if (!res.ok) return null;
-      const json = await res.json() as { signedURL?: string; signedUrl?: string };
-      const rel = json.signedURL ?? json.signedUrl;
-      if (!rel || !/[?&]token=/.test(rel) || rel.includes('/object/public/')) return null;
-      return rel.startsWith('http') ? rel : `${base}/storage/v1${rel.startsWith('/') ? '' : '/'}${rel}`;
-    },
-
-    async remove(key: string): Promise<void> {
-      await f(`${base}/storage/v1/object/${encodeURIComponent(config.bucket)}/${encodeKey(key)}`, {
-        method: 'DELETE', headers: await headers(),
-      });
+    /** A short-lived URL for a file this person may have, or null. */
+    async sign(path: string, studio: string | null): Promise<string | null> {
+      const key = objectKeyFromPath(path);
+      if (!key) return null;
+      try {
+        const { url } = await call<{ url: string }>('download', { path, studio });
+        return url && !url.includes('/object/public/') ? url : null;
+      } catch (e) {
+        if (/^NOT_FOUND/.test((e as Error).message)) return null;
+        throw e;
+      }
     },
   };
 }
